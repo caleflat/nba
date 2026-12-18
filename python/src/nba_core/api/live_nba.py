@@ -17,12 +17,17 @@ from typing import Any
 import httpx
 
 from nba_core.pipeline.ingest import NBA_HEADERS
-from nba_core.pipeline.pbp_stints import parse_clock_to_seconds_remaining
+from nba_core.pipeline.pbp_stints import (
+    in_game_home_win_prob,
+    parse_clock_to_seconds_remaining,
+    period_and_clock_to_elapsed,
+)
 
 logger = logging.getLogger(__name__)
 
 CDN_SCOREBOARD_URL = "https://cdn.nba.com/static/json/liveData/scoreboard/todaysScoreboard_00.json"
 CDN_BOX_URL = "https://cdn.nba.com/static/json/liveData/boxscore/boxscore_{game_id}.json"
+CDN_PBP_URL = "https://cdn.nba.com/static/json/liveData/playbyplay/playbyplay_{game_id}.json"
 ESPN_SCOREBOARD_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard"
 ESPN_SUMMARY_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary"
 
@@ -594,6 +599,51 @@ def _fetch_espn_boxscore(
     }
 
 
+def _fetch_cdn_pbp(client: httpx.Client, game_id: str) -> list[dict[str, Any]]:
+    """Fetch official NBA CDN live play-by-play actions and compute live win probability."""
+    try:
+        resp = client.get(CDN_PBP_URL.format(game_id=game_id), headers=NBA_HEADERS)
+        if resp.status_code != 200:
+            return []
+        raw = resp.json()
+        actions = (raw.get("game") or {}).get("actions") or []
+    except Exception as exc:
+        logger.debug("NBA CDN play-by-play fetch failed for %s: %s", game_id, exc)
+        return []
+
+    events: list[dict[str, Any]] = []
+    for idx, act in enumerate(actions, start=1):
+        desc = str(act.get("description") or "").strip()
+        if not desc:
+            continue
+        p_num = int(act.get("period") or 1)
+        raw_clock = str(act.get("clock") or "PT00M00.00S")
+        elapsed = round(period_and_clock_to_elapsed(p_num, raw_clock), 1)
+        hs = _safe_int(act.get("scoreHome"))
+        as_ = _safe_int(act.get("scoreAway"))
+        wp = in_game_home_win_prob(home_score=hs, away_score=as_, seconds_elapsed=elapsed)
+        tid = _safe_int(act.get("teamId")) or None
+        pid = _safe_int(act.get("personId")) or None
+        abbr = str(act.get("teamTricode") or "").strip().upper() or None
+        events.append(
+            {
+                "event_num": _safe_int(act.get("actionNumber")) or idx,
+                "period": p_num,
+                "clock": _format_game_clock(raw_clock) or "0:00",
+                "seconds_elapsed": elapsed,
+                "event_type": str(act.get("actionType") or "play"),
+                "team_id": tid,
+                "team_abbr": abbr,
+                "player_id": pid,
+                "description": desc,
+                "home_score": hs,
+                "away_score": as_,
+                "home_win_prob": round(wp, 4),
+            }
+        )
+    return events
+
+
 def fetch_game_boxscore(
     game_id: str,
     *,
@@ -738,6 +788,7 @@ def fetch_game_boxscore(
                             ]
                             if p
                         )
+                        live_pbp = _fetch_cdn_pbp(client, game_id)
                         payload = {
                             "game_id": game_id,
                             "status": status,
@@ -748,6 +799,7 @@ def fetch_game_boxscore(
                             "attendance": int(g.get("attendance") or 0) or None,
                             "away": _parse_team(g.get("awayTeam") or {}),
                             "home": _parse_team(g.get("homeTeam") or {}),
+                            "live_pbp": live_pbp,
                         }
         except Exception as exc:
             logger.debug("NBA CDN boxscore fetch failed for %s: %s", game_id, exc)

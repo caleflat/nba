@@ -161,3 +161,55 @@ def test_mock_live_disabled_by_default_and_works_when_enabled(
         assert msg["type"] == "scoreboard"
         assert len(msg["payload"]["games"]) == 3
 
+
+def test_cdn_pbp_parser() -> None:
+    from nba_core.api.live_nba import _fetch_cdn_pbp
+
+    class _Resp:
+        status_code = 200
+
+        def json(self):
+            return {
+                "game": {
+                    "gameId": "0022500001",
+                    "actions": [
+                        {
+                            "actionNumber": 10,
+                            "clock": "PT10M15.00S",
+                            "period": 1,
+                            "teamId": 1610612738,
+                            "teamTricode": "BOS",
+                            "personId": 1628369,
+                            "actionType": "3pt",
+                            "description": "Tatum 26' 3PT Jump Shot (3 PTS)",
+                            "scoreHome": "0",
+                            "scoreAway": "3",
+                        },
+                        {
+                            "actionNumber": 11,
+                            "clock": "PT09M50.00S",
+                            "period": 1,
+                            "description": "",
+                        },
+                    ],
+                }
+            }
+
+    class _Client:
+        def get(self, url, headers=None):
+            assert "playbyplay_0022500001.json" in url
+            return _Resp()
+
+    events = _fetch_cdn_pbp(_Client(), "0022500001")  # type: ignore[arg-type]
+    assert len(events) == 1
+    ev = events[0]
+    assert ev["event_num"] == 10
+    assert ev["period"] == 1
+    assert ev["clock"] == "10:15"
+    assert ev["team_abbr"] == "BOS"
+    assert ev["description"] == "Tatum 26' 3PT Jump Shot (3 PTS)"
+    assert ev["home_score"] == 0
+    assert ev["away_score"] == 3
+    assert 0.0 < ev["home_win_prob"] < 0.5
+
+

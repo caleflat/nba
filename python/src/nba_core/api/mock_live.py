@@ -243,6 +243,14 @@ class MockLiveEngine:
             # Seed initial PBP curve up to current elapsed time so the win-prob chart looks full immediately
             cur_elapsed = _elapsed(sp["period"], sp["secs_rem"])
             steps = 18
+            seed_plays = [
+                "makes 25-ft 3PT jumper",
+                "makes driving layup",
+                "makes 15-ft pullup jumper",
+                "makes floating jump shot",
+                "makes step-back 3PT jumper",
+                "makes alley-oop dunk",
+            ]
             for i in range(1, steps + 1):
                 frac = i / steps
                 el = round(cur_elapsed * frac, 1)
@@ -256,6 +264,11 @@ class MockLiveEngine:
                     seconds_elapsed=el,
                     pregame_home_margin=1.5,
                 )
+                is_home_ev = i % 2 == 0
+                side_players = sp["home_players"] if is_home_ev else sp["away_players"]
+                scorer = side_players[i % len(side_players)]
+                passer = side_players[(i + 1) % len(side_players)]
+                action_txt = seed_plays[i % len(seed_plays)]
                 pbp.append(
                     {
                         "event_num": i,
@@ -263,10 +276,10 @@ class MockLiveEngine:
                         "clock": _fmt_clock(rem),
                         "seconds_elapsed": el,
                         "event_type": "made_shot",
-                        "team_id": sp["home_team_id"] if i % 2 == 0 else sp["away_team_id"],
-                        "team_abbr": sp["home_abbr"] if i % 2 == 0 else sp["away_abbr"],
-                        "player_id": None,
-                        "description": f"[Mock] Q{p_num} scoring possession ({sp['away_abbr']} {as_} - {hs} {sp['home_abbr']})",
+                        "team_id": sp["home_team_id"] if is_home_ev else sp["away_team_id"],
+                        "team_abbr": sp["home_abbr"] if is_home_ev else sp["away_abbr"],
+                        "player_id": scorer["player_id"],
+                        "description": f"{scorer['name']} {action_txt} ({passer['name']} assists)",
                         "home_score": hs,
                         "away_score": as_,
                         "home_win_prob": round(wp, 4),
