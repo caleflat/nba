@@ -36,7 +36,7 @@ class PlayerRatingOut(BaseModel):
     team_abbr: str
     team_color: str
     position: str
-    age: float
+    age: float | None
     gp: int
     minutes: float
     mpg: float

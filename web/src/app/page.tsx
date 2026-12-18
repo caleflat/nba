@@ -99,7 +99,8 @@ export default function PlayersLeaderboardPage() {
                   </div>
                   <div className="text-[11px] text-[var(--text-muted)]">
                     <span className="font-medium text-[var(--text-secondary)]">{p.team_abbr}</span> ·{" "}
-                    {p.position} · Age {Math.round(p.age)}
+                    {p.position}
+                    {p.age ? ` · Age ${Math.floor(p.age)}` : ""}
                   </div>
                 </div>
               </div>

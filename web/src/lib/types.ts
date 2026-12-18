@@ -29,7 +29,7 @@ export interface PlayerRating {
   team_abbr: string;
   team_color: string;
   position: string;
-  age: number;
+  age: number | null;
   gp: number;
   minutes: number;
   mpg: number;

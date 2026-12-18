@@ -29,6 +29,7 @@ from nba_core.pipeline.pbp_stints import (
     parse_clock_to_seconds_remaining,
     period_and_clock_to_elapsed,
 )
+from nba_core.pipeline.player_bios import sync_player_bios_in_db
 from nba_core.pipeline.teams_meta import TEAM_BY_ID
 
 logger = logging.getLogger(__name__)
@@ -759,14 +760,14 @@ def _ingest_season_from_cdn(
             p_off = t_off + 0.5 * (p_net - (t_off - t_def))
             p_def = t_def - 0.5 * (p_net - (t_off - t_def))
 
-        dim_player_rows.append((pid, pa["full_name"], tid, pos, 26.0, None, None))
+        dim_player_rows.append((pid, pa["full_name"], tid, pos, None, None, None))
         player_fact_rows.append(
             (
                 season,
                 pid,
                 tid,
                 pos,
-                26.0,
+                None,
                 gp,
                 round(mins, 1),
                 pa["pts"],
@@ -985,6 +986,12 @@ def run_cdn_ingestion(
                     sched_rows,
                     max_pbp_games=pbp_cap,
                 )
+
+            try:
+                bio_counts = sync_player_bios_in_db(conn)
+                logger.info("Synced real player bios: %s", bio_counts)
+            except Exception as exc:
+                logger.warning("Could not sync ESPN player bios: %s", exc)
 
             conn.execute(
                 """
