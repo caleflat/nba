@@ -2,8 +2,11 @@
 
 [![CI](https://github.com/caleflat/nba/actions/workflows/ci.yml/badge.svg)](https://github.com/caleflat/nba/actions/workflows/ci.yml)
 [![Daily NBA Refresh](https://github.com/caleflat/nba/actions/workflows/daily-refresh.yml/badge.svg)](https://github.com/caleflat/nba/actions/workflows/daily-refresh.yml)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-fiveonfive.amplify.app-0d9488)](https://fiveonfive.amplify.app)
 
-A full-stack NBA analytics and statistical modeling platform combining a **Next.js (TypeScript)** frontend with a **Python (FastAPI + DuckDB/Parquet + SciPy)** ingestion and modeling engine.
+**Live App:** [https://fiveonfive.amplify.app](https://fiveonfive.amplify.app)
+
+A full-stack NBA analytics and statistical modeling platform combining a **Next.js (TypeScript)** frontend on **AWS Amplify Gen 3** with a **Python (FastAPI + DuckDB/Parquet + SciPy)** ingestion and modeling engine on **AWS Lambda (ARM64 Container) + API Gateway HTTP API + Amazon S3**.
 
 Ingests **5 full NBA seasons (`2022-23` through `2026-27`)** — **5,317 completed games**, **944,000+ shot coordinates**, and **159,500+ 5-on-5 possession stints** — via concurrent NBA CDN & ESPN pipelines with incremental caching.
 
