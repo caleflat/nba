@@ -365,11 +365,15 @@ def _fetch_espn_boxscore(
     period = int((h_comp.get("status") or {}).get("period") or 0)
     clock = str((h_comp.get("status") or {}).get("displayClock") or "")
 
-    # Linescores from header competitors
+    # Linescores and ESPN team ID -> NBA abbr map from header competitors
     linescores_by_abbr: dict[str, list[dict[str, Any]]] = {}
     scores_by_abbr: dict[str, int] = {}
+    espn_tid_to_abbr: dict[str, str] = {}
     for c in h_comp.get("competitors") or []:
-        ab = _norm_abbr((c.get("team") or {}).get("abbreviation", ""))
+        t_info = c.get("team") or {}
+        ab = _norm_abbr(t_info.get("abbreviation", ""))
+        if t_info.get("id"):
+            espn_tid_to_abbr[str(t_info["id"])] = ab
         scores_by_abbr[ab] = _safe_int(c.get("score"))
         linescores_by_abbr[ab] = [
             {
@@ -506,6 +510,60 @@ def _fetch_espn_boxscore(
         "pts_in_paint": 0, "fast_break_pts": 0, "pts_from_tov": 0, "bench_pts": 0, "biggest_lead": 0,
     }
 
+    # Parse live Play-by-Play + Win Probability from ESPN summary
+    wp_by_play_id: dict[str, float] = {}
+    for wp_item in raw.get("winprobability") or []:
+        pid_key = str(wp_item.get("playId") or "")
+        if pid_key and wp_item.get("homeWinPercentage") is not None:
+            try:
+                wp_by_play_id[pid_key] = float(wp_item["homeWinPercentage"])
+            except (TypeError, ValueError):
+                pass
+
+    def _clock_to_elapsed(p_num: int, clk: str) -> float:
+        rem = 0.0
+        s = str(clk or "").strip()
+        try:
+            if ":" in s:
+                m_str, s_str = s.split(":", 1)
+                rem = int(m_str) * 60.0 + float(s_str)
+            elif s:
+                rem = float(s)
+        except ValueError:
+            rem = 0.0
+        if p_num <= 4:
+            return max(0.0, (p_num - 1) * 720.0 + (720.0 - rem))
+        return max(2880.0, 2880.0 + (p_num - 5) * 300.0 + (300.0 - rem))
+
+    live_pbp: list[dict[str, Any]] = []
+    last_wp = 0.5
+    for idx, pl in enumerate(raw.get("plays") or [], start=1):
+        text = str(pl.get("text") or "").strip()
+        if not text:
+            continue
+        p_num = int((pl.get("period") or {}).get("number") or 1)
+        clk_disp = str((pl.get("clock") or {}).get("displayValue") or "0:00")
+        play_id = str(pl.get("id") or "")
+        if play_id in wp_by_play_id:
+            last_wp = wp_by_play_id[play_id]
+        t_id_str = str((pl.get("team") or {}).get("id") or "")
+        live_pbp.append(
+            {
+                "event_num": _safe_int(pl.get("sequenceNumber")) or idx,
+                "period": p_num,
+                "clock": clk_disp,
+                "seconds_elapsed": round(_clock_to_elapsed(p_num, clk_disp), 1),
+                "event_type": str((pl.get("type") or {}).get("text") or "play"),
+                "team_id": None,
+                "team_abbr": espn_tid_to_abbr.get(t_id_str),
+                "player_id": None,
+                "description": text,
+                "home_score": _safe_int(pl.get("homeScore")),
+                "away_score": _safe_int(pl.get("awayScore")),
+                "home_win_prob": round(last_wp, 4),
+            }
+        )
+
     return {
         "game_id": game_id,
         "status": status,
@@ -532,6 +590,7 @@ def _fetch_espn_boxscore(
             "team_stats": team_stats_by_abbr.get(h_ab, empty_stats),
             "players": players_by_abbr.get(h_ab, []),
         },
+        "live_pbp": live_pbp,
     }
 
 
@@ -708,6 +767,6 @@ def fetch_game_boxscore(
         _cache_set(cache_key, "__MISS__", ttl_seconds=120.0)
         return None
 
-    ttl = 86400.0 if payload["status"] == "final" else 45.0
+    ttl = 86400.0 if payload["status"] == "final" else 20.0
     _cache_set(cache_key, payload, ttl_seconds=ttl)
     return payload

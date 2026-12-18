@@ -54,8 +54,23 @@ export default function GamesPage() {
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
+
+    // Auto-refresh Scores page every 30s when viewing the current season
+    const timer =
+      season === (meta?.current_season ?? "2026-27")
+        ? window.setInterval(() => {
+            api
+              .getGames(params, true)
+              .then((res) => {
+                if (!cancelled) setGames(res.games);
+              })
+              .catch(() => {});
+          }, 30_000)
+        : null;
+
     return () => {
       cancelled = true;
+      if (timer !== null) window.clearInterval(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [season, status, team]);
@@ -148,8 +163,19 @@ export default function GamesPage() {
                       className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 flex flex-col justify-between gap-3 hover:border-red-500/40 transition-colors"
                     >
                       <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-                        <span className="uppercase tracking-wider font-bold">
-                          {g.status === "final" ? "Final" : "Scheduled"}
+                        <span
+                          className={`uppercase tracking-wider font-bold ${
+                            g.status === "live" ? "text-red-600 dark:text-red-400" : ""
+                          }`}
+                        >
+                          {g.status === "live" ? (
+                            <span className="inline-flex items-center gap-1.5">
+                              <span className="h-1.5 w-1.5 rounded-full bg-red-500 animate-pulse" />
+                              {g.status_text || "LIVE"}
+                            </span>
+                          ) : (
+                            g.status_text || (g.status === "final" ? "Final" : "Scheduled")
+                          )}
                         </span>
                         <span className="num">
                           O/U {g.pred_total.toFixed(1)}
@@ -282,7 +308,11 @@ export default function GamesPage() {
                           href={`/games/${g.game_id}`}
                           className="inline-flex items-center gap-1 font-bold text-red-600 dark:text-red-400 hover:underline"
                         >
-                          {g.status === "final" ? "Box Score & Game Center" : "Matchup Preview"}
+                          {g.status === "live"
+                            ? "Live Box Score & PBP"
+                            : g.status === "final"
+                              ? "Box Score & Game Center"
+                              : "Matchup Preview"}
                           <ChevronRight className="w-3.5 h-3.5" />
                         </Link>
                       </div>

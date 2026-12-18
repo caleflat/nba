@@ -252,6 +252,7 @@ class GamePredictionOut(BaseModel):
     season: str
     game_date: str
     status: str
+    status_text: str | None = None
     home_team_id: int
     home_abbr: str
     home_name: str

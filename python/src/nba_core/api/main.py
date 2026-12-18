@@ -547,7 +547,11 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 )
             elif path.startswith("/api/games/") and path != "/api/games/":
                 response.headers.setdefault(
-                    "Cache-Control", "public, max-age=30, s-maxage=30, stale-while-revalidate=60"
+                    "Cache-Control", "public, max-age=15, s-maxage=15, stale-while-revalidate=20"
+                )
+            elif path == "/api/games":
+                response.headers.setdefault(
+                    "Cache-Control", "public, max-age=20, s-maxage=20, stale-while-revalidate=30"
                 )
             elif path.startswith("/api/") and path != "/api/health":
                 response.headers.setdefault(
@@ -1381,7 +1385,34 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 [settings.default_model_version, *params, limit],
             ).fetchall()
 
-            return GamesResponse(season=season, total_count=total_count, games=[_row_to_game(r) for r in rows])
+            games_out = [_row_to_game(r) for r in rows]
+
+            # Overlay live scoreboard status/clock/scores onto today's games in current season
+            if season == settings.current_season and games_out:
+                live_sb = fetch_live_scoreboard()
+                if live_sb and live_sb.get("games"):
+                    by_gid = {g["game_id"]: g for g in live_sb["games"] if g.get("game_id")}
+                    by_matchup = {
+                        (str(live_sb.get("game_date") or ""), g["home_abbr"], g["away_abbr"]): g
+                        for g in live_sb["games"]
+                    }
+                    for gm in games_out:
+                        lg = by_gid.get(gm.game_id) or by_matchup.get(
+                            (gm.game_date, gm.home_abbr, gm.away_abbr)
+                        )
+                        if lg:
+                            gm.status = lg["status"]
+                            gm.status_text = lg["status_text"]
+                            if lg.get("home_score") is not None:
+                                gm.home_score = lg["home_score"]
+                            if lg.get("away_score") is not None:
+                                gm.away_score = lg["away_score"]
+                            if lg.get("home_record"):
+                                gm.home_record = lg["home_record"]
+                            if lg.get("away_record"):
+                                gm.away_record = lg["away_record"]
+
+            return GamesResponse(season=season, total_count=total_count, games=games_out)
         finally:
             conn.close()
 
@@ -1431,9 +1462,15 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 away_abbr=game_out.away_abbr,
                 player_id_by_norm_name=player_name_map,
             )
-            boxscore_out = GameBoxScoreOut(**box_raw) if box_raw else None
+            live_pbp_raw = box_raw.get("live_pbp") if box_raw else None
+            boxscore_out = (
+                GameBoxScoreOut(**{k: v for k, v in box_raw.items() if k != "live_pbp"})
+                if box_raw
+                else None
+            )
             if boxscore_out and boxscore_out.status in ("live", "final"):
                 game_out.status = boxscore_out.status
+                game_out.status_text = boxscore_out.status_text
                 game_out.home_score = boxscore_out.home.score
                 game_out.away_score = boxscore_out.away.score
 
@@ -1452,14 +1489,12 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 [game_id],
             ).fetchall()
 
-            shots_out = None
-            if game_out.has_shots:
-                shots_out = _query_shots(conn, season=game_out.season, game_id=game_id, limit=500)
-
-            return GameDetailResponse(
-                game=game_out,
-                boxscore=boxscore_out,
-                pbp=[
+            # Prefer live ESPN PBP + Win Probability when game is LIVE or DuckDB PBP isn't ingested yet
+            if live_pbp_raw and (game_out.status == "live" or not pbp_rows):
+                pbp_out = [PbpEventOut(**ev) for ev in live_pbp_raw]
+                game_out.has_pbp = len(pbp_out) > 0
+            else:
+                pbp_out = [
                     PbpEventOut(
                         event_num=int(r[0]),
                         period=int(r[1]),
@@ -1475,7 +1510,16 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                         home_win_prob=float(r[11]),
                     )
                     for r in pbp_rows
-                ],
+                ]
+
+            shots_out = None
+            if game_out.has_shots:
+                shots_out = _query_shots(conn, season=game_out.season, game_id=game_id, limit=500)
+
+            return GameDetailResponse(
+                game=game_out,
+                boxscore=boxscore_out,
+                pbp=pbp_out,
                 shots=shots_out,
             )
         finally:

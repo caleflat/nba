@@ -220,6 +220,7 @@ export interface GamePrediction {
   season: string;
   game_date: string;
   status: "final" | "scheduled" | "live" | string;
+  status_text?: string | null;
   home_team_id: number;
   home_abbr: string;
   home_name: string;

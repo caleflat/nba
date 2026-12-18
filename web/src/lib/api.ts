@@ -159,12 +159,15 @@ export const api = {
   peekTeamDetail: (abbr: string, params: { season: string }) =>
     peekCache<TeamDetailResponse>(`/api/teams/${encodeURIComponent(abbr)}`, params),
 
-  getGames: (params: {
-    season: string;
-    status?: "all" | "scheduled" | "final";
-    team?: string;
-    limit?: number;
-  }) => fetchJson<GamesResponse>("/api/games", params),
+  getGames: (
+    params: {
+      season: string;
+      status?: "all" | "scheduled" | "final";
+      team?: string;
+      limit?: number;
+    },
+    force = false
+  ) => fetchJson<GamesResponse>("/api/games", params, { ttlMs: 30_000, force }),
   peekGames: (params: {
     season: string;
     status?: "all" | "scheduled" | "final";
@@ -172,11 +175,11 @@ export const api = {
     limit?: number;
   }) => peekCache<GamesResponse>("/api/games", params),
 
-  getGameDetail: (gameId: string) =>
+  getGameDetail: (gameId: string, force = false) =>
     fetchJson<GameDetailResponse>(
       `/api/games/${encodeURIComponent(gameId)}`,
       undefined,
-      { ttlMs: GAME_DETAIL_TTL_MS }
+      { ttlMs: 20_000, force }
     ),
   peekGameDetail: (gameId: string) =>
     peekCache<GameDetailResponse>(`/api/games/${encodeURIComponent(gameId)}`),
