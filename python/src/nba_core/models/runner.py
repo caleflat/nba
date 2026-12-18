@@ -8,7 +8,7 @@ from nba_core.config import settings
 from nba_core.db import export_parquet_snapshots, get_connection, init_schema
 from nba_core.models.baseline_impact import BaselineImpactModel
 from nba_core.models.rapm_v2 import PriorInformedRAPMModel
-from nba_core.models.rapm_v3 import HybridRAPMv3Model
+from nba_core.models.rapm_v3 import HybridRAPMv3Model, ProjectedRAPMv3Model
 from nba_core.models.team_and_games import compute_team_ratings_and_predictions
 
 
@@ -17,7 +17,7 @@ def run_all_models(
     db_path: Path | None = None,
 ) -> dict[str, dict[str, int]]:
     init_schema(db_path)
-    models = [BaselineImpactModel(), PriorInformedRAPMModel(), HybridRAPMv3Model()]
+    models = [BaselineImpactModel(), PriorInformedRAPMModel(), HybridRAPMv3Model(), ProjectedRAPMv3Model()]
     summary: dict[str, dict[str, int]] = {}
 
     with get_connection(db_path, read_only=False) as conn:

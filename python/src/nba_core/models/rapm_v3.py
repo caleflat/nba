@@ -37,9 +37,23 @@ from nba_core.models.rapm_v2 import (
     _season_start_year,
 )
 
-# 5-season rolling exponential decay (~1.5-season half-life, matching DARKO/multi-year RAPM)
-FIVE_SEASON_DECAY = {0: 1.00, 1: 0.65, 2: 0.42, 3: 0.27, 4: 0.17}
+# 5-season rolling exponential decay for stint matrix (steeper decay for modern accuracy)
+FIVE_SEASON_STINT_DECAY = {0: 1.00, 1: 0.55, 2: 0.30, 3: 0.16, 4: 0.08}
 MAX_SEASON_LAG = 4
+
+
+def _empirical_age_drift(age: float | None) -> tuple[float, float]:
+    """Gentle 1-year empirical NBA aging drift (pts/100 poss) for forward projections (`proj_v3`)."""
+    if age is None:
+        return (0.0, 0.0)
+    if age < 24.5:
+        gain = (24.5 - age) * 0.12
+        return (0.65 * gain, 0.35 * gain)
+    if age <= 31.0:
+        return (0.0, 0.0)
+    over = age - 31.0
+    # Defense declines faster than offense past age 31
+    return (-0.065 * (over**1.20), -0.090 * (over**1.20))
 
 # Canonical NBA efficiency-volume tradeoff slope: ~0.40% TS per +1% USG above 20%
 USG_TS_TRADEOFF_SLOPE = 0.0040
@@ -203,9 +217,10 @@ def _structural_bpm_prior(
 
 
 class HybridRAPMv3Model(PlayerImpactModel):
-    """`rapm_v3`: Hybrid Structural-BPM + Learned-SPM + Shot-Making-OE Bayesian RAPM."""
+    """`rapm_v3`: 5-Season Age-Aware-Decay Hybrid BPM + Learned-SPM + SMOE Bayesian RAPM."""
 
     model_version = "rapm_v3"
+    apply_age_drift = False
 
     def fit_and_write(self, conn: duckdb.DuckDBPyConnection, season: str) -> int:
         target_year = _season_start_year(season)
@@ -298,18 +313,22 @@ class HybridRAPMv3Model(PlayerImpactModel):
         struct_def_map: dict[int, float] = {}
 
         for pid, lag_map in per_player_seasons.items():
-            # Adaptive injury-aware 5-season decay:
-            # If lag=1 had < 1000 min (injury season like Tatum/Embiid), retain higher weight
-            # on lag=2 and lag=3 so established healthy All-NBA baselines aren't erased.
+            # Age-aware decay: young (<=22.5) and veteran (>=33.5) players evolve faster, so
+            # older seasons decay quicker while prime-age stars (24-31) retain full 5-season memory.
+            cur_age = lag_map[0]["age"] if (0 in lag_map and lag_map[0]["age"] is not None) else None
+            if cur_age is not None and (cur_age <= 22.5 or cur_age >= 33.5):
+                base_r = 0.42
+            elif cur_age is not None and (cur_age <= 24.0 or cur_age >= 31.5):
+                base_r = 0.54
+            else:
+                base_r = 0.65
+
             lag1_mins = lag_map[1]["minutes"] if 1 in lag_map else 0.0
             injured_lag1 = 1 in lag_map and lag1_mins < 1000.0
-            eff_decay = {
-                0: FIVE_SEASON_DECAY[0],
-                1: FIVE_SEASON_DECAY[1],
-                2: 0.56 if injured_lag1 else FIVE_SEASON_DECAY[2],
-                3: 0.38 if injured_lag1 else FIVE_SEASON_DECAY[3],
-                4: 0.22 if injured_lag1 else FIVE_SEASON_DECAY[4],
-            }
+            eff_decay = {k: (base_r**k) for k in range(MAX_SEASON_LAG + 1)}
+            if injured_lag1 and (cur_age is None or cur_age < 33.0):
+                eff_decay[2] = max(eff_decay[2], 0.56)
+                eff_decay[3] = max(eff_decay[3], 0.36)
 
             ma = {
                 "player_id": pid,
@@ -394,7 +413,7 @@ class HybridRAPMv3Model(PlayerImpactModel):
             stint_rows,
             target_year,
             max_lag=MAX_SEASON_LAG,
-            season_decay=FIVE_SEASON_DECAY,
+            season_decay=FIVE_SEASON_STINT_DECAY,
         )
         has_rich_stints = len(players_rapm) >= 40 and x_unw.shape[0] >= 200
 
@@ -482,8 +501,8 @@ class HybridRAPMv3Model(PlayerImpactModel):
             yw_resid = sqrt_w * y_resid
 
             # Scale empirical-Bayes ridge penalties for 5-season cumulative weighted possessions
-            lam_off = 11000.0
-            lam_def = 14500.0
+            lam_off = 8500.0
+            lam_def = 11500.0
             def_scale = float(np.sqrt(lam_off / lam_def))
             col_scales = np.ones(2 * n_p + 2, dtype=float)
             col_scales[n_p : 2 * n_p] = def_scale
@@ -504,8 +523,24 @@ class HybridRAPMv3Model(PlayerImpactModel):
         mpg = minutes / np.maximum(gp, 1.0)
         s36 = 36.0 / np.maximum(minutes, 1.0)
 
-        off_raw = np.array([hybrid_off_prior.get(pid, 0.0) + rapm_off_adj.get(pid, 0.0) for pid in pids], dtype=float)
-        def_raw = np.array([hybrid_def_prior.get(pid, 0.0) + rapm_def_adj.get(pid, 0.0) for pid in pids], dtype=float)
+        off_raw = np.array(
+            [
+                hybrid_off_prior.get(pid, 0.0)
+                + rapm_off_adj.get(pid, 0.0)
+                + (_empirical_age_drift(cur_season_rows[pid]["age"])[0] if self.apply_age_drift else 0.0)
+                for pid in pids
+            ],
+            dtype=float,
+        )
+        def_raw = np.array(
+            [
+                hybrid_def_prior.get(pid, 0.0)
+                + rapm_def_adj.get(pid, 0.0)
+                + (_empirical_age_drift(cur_season_rows[pid]["age"])[1] if self.apply_age_drift else 0.0)
+                for pid in pids
+            ],
+            dtype=float,
+        )
         box_prior = np.array([hybrid_off_prior.get(pid, 0.0) + hybrid_def_prior.get(pid, 0.0) for pid in pids], dtype=float)
         rapm_delta = np.array([rapm_off_adj.get(pid, 0.0) + rapm_def_adj.get(pid, 0.0) for pid in pids], dtype=float)
 
@@ -579,3 +614,10 @@ class HybridRAPMv3Model(PlayerImpactModel):
             out_rows,
         )
         return len(out_rows)
+
+
+class ProjectedRAPMv3Model(HybridRAPMv3Model):
+    """`proj_v3`: Forward-looking impact projection adding empirical NBA aging-curve drift."""
+
+    model_version = "proj_v3"
+    apply_age_drift = True
