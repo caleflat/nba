@@ -46,6 +46,7 @@ export const api = {
 
   getGames: (params: {
     season: string;
+    model_version?: string;
     status?: "all" | "scheduled" | "final";
     team?: string;
     limit?: number;

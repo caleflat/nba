@@ -375,11 +375,16 @@ def create_app(db_path: Path | None = None) -> FastAPI:
             params.extend([team.upper(), team.upper()])
 
         where_sql = " AND ".join(where)
-        order_sql = (
-            "g.game_date ASC, g.game_id ASC"
-            if status == "scheduled"
-            else "CASE WHEN g.status = 'scheduled' THEN 0 ELSE 1 END, g.game_date DESC, g.game_id DESC"
-        )
+        if status == "scheduled":
+            order_sql = "g.game_date ASC, g.game_id ASC"
+        elif status == "final":
+            order_sql = "g.game_date DESC, g.game_id DESC"
+        else:
+            order_sql = (
+                "ABS(DATE_DIFF('day', g.game_date, CURRENT_DATE)) ASC, "
+                "CASE WHEN g.status = 'scheduled' THEN 0 ELSE 1 END, "
+                "g.game_date DESC, g.game_id ASC"
+            )
 
         conn = _conn()
         try:

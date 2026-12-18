@@ -7,17 +7,30 @@ import { useAppContext } from "@/components/AppProvider";
 import { api, fmtPct, fmtSigned } from "@/lib/api";
 import type { GamePrediction } from "@/lib/types";
 
+function formatGameDate(isoDate: string): string {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  if (!y || !m || !d) return isoDate;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
 export default function GamesPage() {
-  const { season, meta } = useAppContext();
-  const [status, setStatus] = useState<"scheduled" | "final" | "all">("all");
+  const { season, modelVersion, meta } = useAppContext();
+  const [status, setStatus] = useState<"scheduled" | "final" | "all">("scheduled");
   const [team, setTeam] = useState("");
   const [games, setGames] = useState<GamePrediction[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setStatus(season === "2026-27" ? "all" : "final");
-  }, [season]);
+    setStatus(season === (meta?.current_season ?? "2026-27") ? "scheduled" : "final");
+  }, [season, meta?.current_season]);
 
   useEffect(() => {
     let cancelled = false;
@@ -26,6 +39,7 @@ export default function GamesPage() {
     api
       .getGames({
         season,
+        model_version: modelVersion,
         status,
         team: team || undefined,
         limit: 80,
@@ -42,7 +56,7 @@ export default function GamesPage() {
     return () => {
       cancelled = true;
     };
-  }, [season, status, team]);
+  }, [season, modelVersion, status, team]);
 
   // Group games by date
   const grouped = games.reduce<Record<string, GamePrediction[]>>((acc, g) => {
@@ -116,7 +130,7 @@ export default function GamesPage() {
           {dates.map((dt) => (
             <section key={dt} className="space-y-3">
               <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] num">
-                {dt} · {grouped[dt].length} {grouped[dt].length === 1 ? "Game" : "Games"}
+                {formatGameDate(dt)} · {grouped[dt].length} {grouped[dt].length === 1 ? "Game" : "Games"}
               </h2>
 
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
