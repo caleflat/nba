@@ -4,7 +4,7 @@ PYTHON ?= /opt/homebrew/bin/python3.14
 VENV := python/.venv
 PIP := $(VENV)/bin/pip
 PY := $(VENV)/bin/python
-PATH := /opt/homebrew/bin:$(PATH)
+export PATH := /opt/homebrew/bin:$(PATH)
 SEASONS ?= 2025-26 2026-27
 
 setup: setup-py setup-web
@@ -18,17 +18,17 @@ setup-web:
 	cd web && npm install
 
 api:
-	$(VENV)/bin/uvicorn nba_core.api.main:app --reload --host 127.0.0.1 --port 8000
+	$(VENV)/bin/uvicorn nba_core.api.main:app --reload --reload-dir python/src --host 127.0.0.1 --port 8000
 
 web:
 	cd web && npm run dev
 
 dev:
 	@echo "Starting FastAPI (:8000) and Next.js (:3000)..."
-	@trap 'kill 0' EXIT; \
-	$(VENV)/bin/uvicorn nba_core.api.main:app --reload --host 127.0.0.1 --port 8000 & \
+	@bash -c 'trap "kill 0" INT TERM EXIT; \
+	$(VENV)/bin/uvicorn nba_core.api.main:app --reload --reload-dir python/src --host 127.0.0.1 --port 8000 & \
 	(cd web && npm run dev) & \
-	wait
+	wait'
 
 seed:
 	$(VENV)/bin/nba-seed
