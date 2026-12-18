@@ -19,6 +19,9 @@ jobs:
   refresh-pipeline:
     name: Ingest NBA CDN Data & Recompute Models
     runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
     steps:
       - uses: actions/checkout@v4
 
@@ -71,8 +74,21 @@ jobs:
       - name: Upload processed Parquet snapshots & DuckDB artifact
         uses: actions/upload-artifact@v4
         with:
-          name: courtmetric-nba-data-${{ github.run_number }}
+          name: fiveonfive-nba-data-${{ github.run_number }}
           path: |
             data/nba.duckdb
             data/processed/*.parquet
           retention-days: 7
+
+      - name: Sync fresh DuckDB to Amazon S3 (when AWS_DEPLOY_ROLE_ARN secret is configured)
+        if: ${{ secrets.AWS_DEPLOY_ROLE_ARN != '' }}
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: us-east-1
+
+      - name: Push DuckDB and Parquet snapshots to S3
+        if: ${{ secrets.AWS_DEPLOY_ROLE_ARN != '' }}
+        run: |
+          aws s3 cp data/nba.duckdb s3://fiveonfive-nba-data-998423407778/nba.duckdb
+          aws s3 sync data/processed s3://fiveonfive-nba-data-998423407778/processed/

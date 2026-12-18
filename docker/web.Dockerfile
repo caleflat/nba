@@ -10,6 +10,7 @@ FROM node:22-alpine AS builder
 WORKDIR /app/web
 ARG API_INTERNAL_URL=http://api:8000
 ENV API_INTERNAL_URL=${API_INTERNAL_URL} \
+    NEXT_STANDALONE=true \
     NEXT_TELEMETRY_DISABLED=1
 
 COPY --from=deps /app/web/node_modules ./node_modules

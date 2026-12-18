@@ -1,4 +1,4 @@
-# CourtMetric — NBA Impact Analytics & Prediction Platform
+# FiveOnFive — NBA Impact Analytics & Prediction Platform
 
 [![CI](https://github.com/caleflat/nba/actions/workflows/ci.yml/badge.svg)](https://github.com/caleflat/nba/actions/workflows/ci.yml)
 [![Daily NBA Refresh](https://github.com/caleflat/nba/actions/workflows/daily-refresh.yml/badge.svg)](https://github.com/caleflat/nba/actions/workflows/daily-refresh.yml)
@@ -37,15 +37,15 @@ Strict out-of-sample team net-rating prediction (prior-season player ratings wei
 
 ```text
 NBA CDN (Boxscores, PBP, Shots, Schedule) + ESPN Rosters (Bios)
-        │  concurrent httpx + local cache
+        │  concurrent httpx + incremental cache
         ▼
-Python Pipeline (nba_core.pipeline) ──► DuckDB (data/nba.duckdb) + Parquet snapshots
+Python Pipeline (nba_core.pipeline) ──► DuckDB (nba.duckdb) + Parquet ──► Amazon S3
         │
         ▼
 Modeling Engine (SciPy sparse LSQR / NumPy) ──► Versioned Marts (rapm_v3, proj_v3, team/game preds)
         │
         ▼
-FastAPI REST API (:8000, OpenAPI) ──► Next.js App Router (:3000, TypeScript, Tailwind, TanStack Table, SVG)
+FastAPI on AWS Lambda (ARM64 Container) + API Gateway HTTP API ──► Next.js on AWS Amplify Gen 3
 ```
 
 ---

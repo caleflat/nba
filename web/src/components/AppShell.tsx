@@ -28,11 +28,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
           <div className="flex items-center gap-6">
             <Link href="/" className="flex items-center gap-2.5 shrink-0">
-              <span className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-teal-600 dark:bg-teal-500 text-white dark:text-slate-950 font-bold text-xs tracking-tight">
-                N+
+              <span className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-teal-600 dark:bg-teal-500 text-white dark:text-slate-950 font-bold text-[11px] tracking-tight">
+                5v5
               </span>
               <div className="leading-tight">
-                <div className="text-sm font-semibold tracking-tight">CourtMetric</div>
+                <div className="text-sm font-semibold tracking-tight">FiveOnFive</div>
                 <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
                   NBA Impact Lab
                 </div>
@@ -149,7 +149,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6">{children}</main>
 
       <footer className="border-t border-[var(--border-subtle)] py-4 text-center text-xs text-[var(--text-muted)]">
-        CourtMetric Local Analytics Engine · DuckDB + FastAPI + Next.js · Active Model{" "}
+        FiveOnFive NBA Analytics · DuckDB + FastAPI + Next.js · Active Model{" "}
         <span className="num font-medium text-[var(--text-secondary)]">{modelVersion}</span>
       </footer>
     </div>

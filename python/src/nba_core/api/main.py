@@ -9,6 +9,7 @@ import duckdb
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
+from nba_core.api.s3_sync import ensure_s3_db_synced
 from nba_core.api.schemas import (
     GameDetailResponse,
     GamePredictionOut,
@@ -71,8 +72,15 @@ def create_app(db_path: Path | None = None) -> FastAPI:
         allow_headers=["*"],
     )
 
+    @app.on_event("startup")
+    def _startup_sync() -> None:
+        if db_path is None:
+            ensure_s3_db_synced(settings.db_path)
+
     def _conn() -> duckdb.DuckDBPyConnection:
         target = db_path or settings.db_path
+        if db_path is None:
+            ensure_s3_db_synced(target)
         if not target.exists():
             raise HTTPException(
                 status_code=503,
