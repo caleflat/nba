@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowDown, ArrowUp, Search } from "lucide-react";
 import { useAppContext } from "@/components/AppProvider";
+import { TeamLogo } from "@/components/TeamLogo";
 import { api, fmtPct, fmtSigned } from "@/lib/api";
 import type { Lineup } from "@/lib/types";
 
@@ -221,10 +222,7 @@ export default function LineupsPage() {
                           href={`/teams/${l.team_abbr}`}
                           className="inline-flex items-center gap-1.5 font-bold hover:text-red-600 dark:hover:text-red-400"
                         >
-                          <span
-                            className="h-2 w-2 rounded-full"
-                            style={{ backgroundColor: l.team_color }}
-                          />
+                          <TeamLogo abbr={l.team_abbr} color={l.team_color} size={18} />
                           {l.team_abbr}
                         </Link>
                       </td>

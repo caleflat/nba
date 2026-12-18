@@ -4,6 +4,8 @@ import React, { use, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { ShotChartSVG } from "@/components/ShotChartSVG";
+import { TeamLogo } from "@/components/TeamLogo";
+import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { api, fmtPct, fmtSigned } from "@/lib/api";
 import type { PlayerProfileResponse, ShotChartResponse } from "@/lib/types";
 
@@ -116,33 +118,42 @@ export default function PlayerProfilePage({
       <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden">
         <div className="h-2 w-full" style={{ backgroundColor: profile.team_color }} />
         <div className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <Link
-                href={`/teams/${profile.team_abbr}`}
-                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold text-white"
-                style={{ backgroundColor: profile.team_color }}
-              >
-                {profile.team_name}
-              </Link>
-              <span className="font-semibold text-[var(--text-secondary)]">
-                {profile.position}
-              </span>
-              {profile.height && (
-                <span className="text-[var(--text-muted)]">· {profile.height}</span>
-              )}
-              {profile.weight && (
-                <span className="text-[var(--text-muted)]">· {profile.weight} lbs</span>
-              )}
-              {profile.age && (
-                <span className="text-[var(--text-muted)] num">
-                  · Age {Math.floor(profile.age)}
+          <div className="flex items-center gap-4">
+            <PlayerAvatar
+              playerId={profile.player_id}
+              name={profile.full_name}
+              teamColor={profile.team_color}
+              size={76}
+            />
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <Link
+                  href={`/teams/${profile.team_abbr}`}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold text-white"
+                  style={{ backgroundColor: profile.team_color }}
+                >
+                  <TeamLogo abbr={profile.team_abbr} color={profile.team_color} size={14} />
+                  {profile.team_name}
+                </Link>
+                <span className="font-semibold text-[var(--text-secondary)]">
+                  {profile.position}
                 </span>
-              )}
+                {profile.height && (
+                  <span className="text-[var(--text-muted)]">· {profile.height}</span>
+                )}
+                {profile.weight && (
+                  <span className="text-[var(--text-muted)]">· {profile.weight} lbs</span>
+                )}
+                {profile.age && (
+                  <span className="text-[var(--text-muted)] num">
+                    · Age {Math.floor(profile.age)}
+                  </span>
+                )}
+              </div>
+              <h1 className="text-2xl sm:text-3xl font-black tracking-tight">
+                {profile.full_name}
+              </h1>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-black tracking-tight">
-              {profile.full_name}
-            </h1>
           </div>
 
           {latest && (
@@ -213,10 +224,7 @@ export default function PlayerProfilePage({
                       href={`/teams/${s.team_abbr}`}
                       className="inline-flex items-center gap-1.5 font-semibold hover:underline"
                     >
-                      <span
-                        className="h-2 w-2 rounded-full"
-                        style={{ backgroundColor: s.team_color }}
-                      />
+                      <TeamLogo abbr={s.team_abbr} color={s.team_color} size={16} />
                       {s.team_abbr}
                     </Link>
                   </td>

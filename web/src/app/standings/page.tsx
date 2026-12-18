@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAppContext } from "@/components/AppProvider";
+import { TeamLogo } from "@/components/TeamLogo";
 import { api, fmtSigned, fmtWinPct } from "@/lib/api";
 import type { StandingRow, StandingsResponse } from "@/lib/types";
 
@@ -67,12 +68,9 @@ function ConferenceTable({
                 <td className="px-3 py-2.5 whitespace-nowrap">
                   <Link
                     href={`/teams/${t.abbr}`}
-                    className="flex items-center gap-2 font-semibold hover:text-red-600 dark:hover:text-red-400"
+                    className="flex items-center gap-2.5 font-semibold hover:text-red-600 dark:hover:text-red-400"
                   >
-                    <span
-                      className="h-2.5 w-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: t.primary_color }}
-                    />
+                    <TeamLogo abbr={t.abbr} name={t.name} color={t.primary_color} size={22} />
                     <span>{t.name}</span>
                     <span className="text-[11px] font-bold text-[var(--text-muted)]">
                       {t.abbr}

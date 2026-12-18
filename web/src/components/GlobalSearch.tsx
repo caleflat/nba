@@ -6,6 +6,7 @@ import { Search, X } from "lucide-react";
 import { api } from "@/lib/api";
 import type { SearchResponse } from "@/lib/types";
 import { useAppContext } from "./AppProvider";
+import { TeamLogo } from "./TeamLogo";
 
 export function GlobalSearch() {
   const router = useRouter();
@@ -106,10 +107,7 @@ export function GlobalSearch() {
                       className="w-full flex items-center justify-between px-2 py-1.5 rounded-md hover:bg-[var(--bg-subtle)] text-left text-xs cursor-pointer"
                     >
                       <span className="flex items-center gap-2 font-medium">
-                        <span
-                          className="h-2.5 w-2.5 rounded-full shrink-0"
-                          style={{ backgroundColor: t.primary_color }}
-                        />
+                        <TeamLogo abbr={t.abbr} color={t.primary_color} size={20} />
                         {t.name}
                       </span>
                       <span className="text-[11px] font-bold text-[var(--text-muted)]">
@@ -137,10 +135,7 @@ export function GlobalSearch() {
                       className="w-full flex items-center justify-between px-2 py-1.5 rounded-md hover:bg-[var(--bg-subtle)] text-left text-xs cursor-pointer"
                     >
                       <span className="flex items-center gap-2 min-w-0">
-                        <span
-                          className="h-2.5 w-1 rounded-full shrink-0"
-                          style={{ backgroundColor: p.team_color }}
-                        />
+                        <TeamLogo abbr={p.team_abbr} color={p.team_color} size={18} />
                         <span className="font-medium truncate">{p.full_name}</span>
                         <span className="text-[11px] text-[var(--text-muted)] shrink-0">
                           {p.team_abbr} · {p.position}

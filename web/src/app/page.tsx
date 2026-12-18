@@ -11,7 +11,8 @@ import {
   Trophy,
 } from "lucide-react";
 import { useAppContext } from "@/components/AppProvider";
-import { api, fmtSigned, fmtWinPct } from "@/lib/api";
+import { TeamLogo } from "@/components/TeamLogo";
+import { api, fmtSigned } from "@/lib/api";
 import type {
   LeadersResponse,
   StandingsResponse,
@@ -160,10 +161,7 @@ export default function HomeHubPage() {
                             }`}
                           >
                             <div className="flex items-center gap-2 min-w-0">
-                              <span
-                                className="h-4 w-1.5 rounded-full shrink-0"
-                                style={{ backgroundColor: row.color }}
-                              />
+                              <TeamLogo abbr={row.abbr} name={row.name} color={row.color} size={22} />
                               <span className="text-xs font-extrabold w-8 shrink-0">
                                 {row.abbr}
                               </span>
@@ -268,10 +266,7 @@ export default function HomeHubPage() {
                             >
                               {p.rank}
                             </span>
-                            <span
-                              className="h-3.5 w-1 rounded-full shrink-0"
-                              style={{ backgroundColor: p.team_color }}
-                            />
+                            <TeamLogo abbr={p.team_abbr} color={p.team_color} size={20} />
                             <div className="min-w-0">
                               <div className="text-xs font-semibold truncate">
                                 {p.full_name}
@@ -355,10 +350,7 @@ export default function HomeHubPage() {
                           href={`/teams/${t.abbr}`}
                           className="flex items-center gap-2 font-semibold hover:text-red-600 dark:hover:text-red-400"
                         >
-                          <span
-                            className="h-2.5 w-2.5 rounded-full shrink-0"
-                            style={{ backgroundColor: t.primary_color }}
-                          />
+                          <TeamLogo abbr={t.abbr} name={t.name} color={t.primary_color} size={18} />
                           <span className="truncate">{t.nickname}</span>
                         </Link>
                       </td>

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { useAppContext } from "@/components/AppProvider";
 import { ShotChartSVG } from "@/components/ShotChartSVG";
+import { TeamLogo } from "@/components/TeamLogo";
 import { api, fmtPct, fmtSigned, formatGameDate } from "@/lib/api";
 import type { ShotChartResponse, TeamDetailResponse } from "@/lib/types";
 
@@ -97,21 +98,24 @@ export default function TeamHubPage({
       <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden">
         <div className="h-2.5 w-full" style={{ backgroundColor: s.primary_color }} />
         <div className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-          <div>
-            <div className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
-              #{s.seed} in {s.conference}ern Conference · {s.division} Division · {season}
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-black tracking-tight mt-0.5">
-              {s.name}
-            </h1>
-            <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--text-secondary)] mt-1.5 num">
-              <strong className="text-[var(--text-primary)] text-sm">
-                {s.wins}-{s.losses}
-              </strong>
-              <span>Home {s.home_record}</span>
-              <span>Away {s.away_record}</span>
-              <span>L10 {s.last_10}</span>
-              <span>Streak {s.streak}</span>
+          <div className="flex items-center gap-4">
+            <TeamLogo abbr={s.abbr} name={s.name} color={s.primary_color} size={64} />
+            <div>
+              <div className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                #{s.seed} in {s.conference}ern Conference · {s.division} Division · {season}
+              </div>
+              <h1 className="text-2xl sm:text-3xl font-black tracking-tight mt-0.5">
+                {s.name}
+              </h1>
+              <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--text-secondary)] mt-1.5 num">
+                <strong className="text-[var(--text-primary)] text-sm">
+                  {s.wins}-{s.losses}
+                </strong>
+                <span>Home {s.home_record}</span>
+                <span>Away {s.away_record}</span>
+                <span>L10 {s.last_10}</span>
+                <span>Streak {s.streak}</span>
+              </div>
             </div>
           </div>
 

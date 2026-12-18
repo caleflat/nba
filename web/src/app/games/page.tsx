@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Activity, ChevronRight, Target } from "lucide-react";
 import { useAppContext } from "@/components/AppProvider";
+import { TeamLogo } from "@/components/TeamLogo";
 import { api, fmtPct, formatGameDate } from "@/lib/api";
 import type { GamePrediction } from "@/lib/types";
 
@@ -238,14 +239,11 @@ export default function GamesPage() {
                             key={row.side}
                             className="flex items-center justify-between gap-2"
                           >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span
-                                className="h-4 w-1.5 rounded-full shrink-0"
-                                style={{ backgroundColor: row.color }}
-                              />
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <TeamLogo abbr={row.abbr} name={row.name} color={row.color} size={24} />
                               <Link
                                 href={`/teams/${row.abbr}`}
-                                className="text-xs font-extrabold w-8 hover:text-red-600 dark:hover:text-red-400"
+                                className="text-xs font-extrabold w-8 hover:text-red-600 dark:hover:text-red-400 shrink-0"
                               >
                                 {row.abbr}
                               </Link>

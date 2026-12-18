@@ -3,6 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { useAppContext } from "./AppProvider";
+import { TeamLogo } from "./TeamLogo";
 
 export function ScoreboardTicker() {
   const { scoreboard, wsStatus, scoreFlash } = useAppContext();
@@ -83,10 +84,7 @@ export function ScoreboardTicker() {
                 <div className="space-y-0.5 text-[11px] leading-tight">
                   <div className="flex items-center justify-between gap-2">
                     <span className="flex items-center gap-1.5">
-                      <span
-                        className="h-2 w-1 rounded-full shrink-0"
-                        style={{ backgroundColor: g.away_color }}
-                      />
+                      <TeamLogo abbr={g.away_abbr} color={g.away_color} size={16} />
                       <span
                         className={`font-bold ${
                           homeWon ? "text-slate-400" : "text-white"
@@ -110,10 +108,7 @@ export function ScoreboardTicker() {
 
                   <div className="flex items-center justify-between gap-2">
                     <span className="flex items-center gap-1.5">
-                      <span
-                        className="h-2 w-1 rounded-full shrink-0"
-                        style={{ backgroundColor: g.home_color }}
-                      />
+                      <TeamLogo abbr={g.home_abbr} color={g.home_color} size={16} />
                       <span
                         className={`font-bold ${
                           awayWon ? "text-slate-400" : "text-white"

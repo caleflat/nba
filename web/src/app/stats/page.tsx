@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ArrowDown, ArrowUp, Search } from "lucide-react";
 import { useAppContext } from "@/components/AppProvider";
+import { TeamLogo } from "@/components/TeamLogo";
 import { api, fmtPct, fmtSigned } from "@/lib/api";
 import type { PlayerStat } from "@/lib/types";
 
@@ -285,10 +286,7 @@ function StatsContent() {
                       </td>
                       <td className="px-3 py-2 whitespace-nowrap">
                         <div className="flex items-center gap-2">
-                          <span
-                            className="h-3.5 w-1 rounded-full shrink-0"
-                            style={{ backgroundColor: p.team_color }}
-                          />
+                          <TeamLogo abbr={p.team_abbr} color={p.team_color} size={18} />
                           <Link
                             href={`/players/${p.player_id}`}
                             className="font-semibold hover:text-red-600 dark:hover:text-red-400"

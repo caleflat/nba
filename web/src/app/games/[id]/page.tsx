@@ -4,6 +4,7 @@ import React, { use, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, MapPin, RefreshCw } from "lucide-react";
 import { ShotChartSVG } from "@/components/ShotChartSVG";
+import { TeamLogo } from "@/components/TeamLogo";
 import { api, fmtPct, fmtSigned, formatGameDate } from "@/lib/api";
 import type { BoxScoreTeam, GameDetailResponse, PbpEvent } from "@/lib/types";
 
@@ -85,8 +86,9 @@ function BoxScoreTable({
       <div className="px-4 py-3 border-b border-[var(--border-subtle)] flex items-center justify-between">
         <Link
           href={`/teams/${team.abbr}`}
-          className="text-sm font-extrabold hover:text-red-600 dark:hover:text-red-400 flex items-center gap-2"
+          className="text-sm font-extrabold hover:text-red-600 dark:hover:text-red-400 flex items-center gap-2.5"
         >
+          <TeamLogo abbr={team.abbr} name={team.name} color={color} size={24} />
           <span>{team.name}</span>
           <span className="text-xs font-bold text-[var(--text-muted)]">{team.abbr}</span>
         </Link>
@@ -311,36 +313,44 @@ export default function GameDetailPage({
       </div>
 
       {/* ESPN Broadcast Scoreboard Banner */}
-      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden">
-        <div className="flex h-2 w-full">
+      <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden shadow-2xs">
+        <div className="flex h-1.5 w-full">
           <div className="flex-1" style={{ backgroundColor: game.away_color }} />
           <div className="flex-1" style={{ backgroundColor: game.home_color }} />
         </div>
 
-        <div className="p-5 space-y-5">
-          <div className="flex flex-col md:flex-row items-center justify-between gap-5">
+        <div className="px-5 py-6 sm:px-8 space-y-5">
+          <div className="max-w-4xl mx-auto grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] items-center gap-6">
             {/* Away Team */}
             <Link
               href={`/teams/${game.away_abbr}`}
-              className="flex items-center gap-4 group"
+              className="flex items-center justify-between md:justify-end gap-4 group"
             >
-              <div className="text-right">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                  Away · {game.away_record}
-                </div>
-                <div className="text-lg sm:text-xl font-black group-hover:text-red-600 dark:group-hover:text-red-400">
-                  {game.away_name}
+              <div className="flex items-center gap-3.5 min-w-0">
+                <TeamLogo
+                  abbr={game.away_abbr}
+                  name={game.away_name}
+                  color={game.away_color}
+                  size={52}
+                />
+                <div className="min-w-0 md:text-right">
+                  <div className="text-base sm:text-lg font-black leading-tight truncate group-hover:text-red-600 dark:group-hover:text-red-400">
+                    {game.away_name}
+                  </div>
+                  <div className="text-xs font-semibold text-[var(--text-muted)] num mt-0.5">
+                    {game.away_record} · Away
+                  </div>
                 </div>
               </div>
-              <div className="num text-4xl font-black">
+              <div className="num text-4xl sm:text-5xl font-black tracking-tight shrink-0 pl-2">
                 {game.away_score !== null ? game.away_score : fmtPct(game.away_win_prob, 0)}
               </div>
             </Link>
 
             {/* Center Status */}
-            <div className="text-center space-y-1">
+            <div className="flex flex-col items-center justify-center text-center px-4 md:border-x border-[var(--border-subtle)] space-y-1.5 min-w-[170px]">
               <div
-                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold uppercase tracking-wider ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-extrabold uppercase tracking-wider ${
                   game.status === "live"
                     ? "bg-red-500/15 text-red-600 dark:text-red-400"
                     : "bg-[var(--bg-subtle)] text-[var(--text-secondary)]"
@@ -351,12 +361,13 @@ export default function GameDetailPage({
                 )}
                 {boxscore?.status_text || game.status.toUpperCase()}
               </div>
-              <div className="text-xs text-[var(--text-muted)] num">
+              <div className="text-[11px] font-medium text-[var(--text-muted)] num">
                 {formatGameDate(game.game_date)}
               </div>
               {boxscore?.arena && (
-                <div className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
-                  <MapPin className="w-3 h-3" /> {boxscore.arena}
+                <div className="inline-flex items-center gap-1 text-[10px] text-[var(--text-muted)] max-w-[200px] truncate">
+                  <MapPin className="w-3 h-3 shrink-0" />
+                  <span className="truncate">{boxscore.arena}</span>
                 </div>
               )}
             </div>
@@ -364,55 +375,73 @@ export default function GameDetailPage({
             {/* Home Team */}
             <Link
               href={`/teams/${game.home_abbr}`}
-              className="flex items-center gap-4 group"
+              className="flex items-center justify-between md:justify-start gap-4 group"
             >
-              <div className="num text-4xl font-black">
+              <div className="num text-4xl sm:text-5xl font-black tracking-tight shrink-0 pr-2">
                 {game.home_score !== null ? game.home_score : fmtPct(game.home_win_prob, 0)}
               </div>
-              <div className="text-left">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                  Home · {game.home_record}
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="min-w-0 text-left">
+                  <div className="text-base sm:text-lg font-black leading-tight truncate group-hover:text-red-600 dark:group-hover:text-red-400">
+                    {game.home_name}
+                  </div>
+                  <div className="text-xs font-semibold text-[var(--text-muted)] num mt-0.5">
+                    {game.home_record} · Home
+                  </div>
                 </div>
-                <div className="text-lg sm:text-xl font-black group-hover:text-red-600 dark:group-hover:text-red-400">
-                  {game.home_name}
-                </div>
+                <TeamLogo
+                  abbr={game.home_abbr}
+                  name={game.home_name}
+                  color={game.home_color}
+                  size={52}
+                />
               </div>
             </Link>
           </div>
 
           {/* Quarter-by-Quarter Linescore */}
           {boxscore && boxscore.away.periods.length > 0 && (
-            <div className="max-w-lg mx-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] overflow-hidden">
+            <div className="max-w-md mx-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] overflow-hidden">
               <table className="w-full text-xs text-center border-collapse">
                 <thead>
                   <tr className="border-b border-[var(--border-subtle)] text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                    <th className="px-3 py-1.5 text-left">Team</th>
+                    <th className="px-3.5 py-2 text-left">Team</th>
                     {boxscore.away.periods.map((p) => (
-                      <th key={p.period} className="px-2 py-1.5 num">
+                      <th key={p.period} className="px-2.5 py-2 num">
                         {p.period <= 4 ? `Q${p.period}` : `OT${p.period - 4}`}
                       </th>
                     ))}
-                    <th className="px-3 py-1.5 font-extrabold text-[var(--text-primary)]">T</th>
+                    <th className="px-3.5 py-2 font-extrabold text-[var(--text-primary)]">T</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-subtle)] num">
                   <tr>
-                    <td className="px-3 py-1.5 text-left font-bold">{game.away_abbr}</td>
+                    <td className="px-3.5 py-2 text-left">
+                      <span className="inline-flex items-center gap-2 font-bold">
+                        <TeamLogo abbr={game.away_abbr} color={game.away_color} size={18} />
+                        {game.away_abbr}
+                      </span>
+                    </td>
                     {boxscore.away.periods.map((p) => (
-                      <td key={p.period} className="px-2 py-1.5 text-[var(--text-secondary)]">
+                      <td key={p.period} className="px-2.5 py-2 text-[var(--text-secondary)]">
                         {p.score}
                       </td>
                     ))}
-                    <td className="px-3 py-1.5 font-black">{boxscore.away.score}</td>
+                    <td className="px-3.5 py-2 font-black">{boxscore.away.score}</td>
                   </tr>
                   <tr>
-                    <td className="px-3 py-1.5 text-left font-bold">{game.home_abbr}</td>
+                    <td className="px-3.5 py-2 text-left">
+                      <span className="inline-flex items-center gap-2 font-bold">
+                        <TeamLogo abbr={game.home_abbr} color={game.home_color} size={18} />
+                        {game.home_abbr}
+                      </span>
+                    </td>
                     {boxscore.home.periods.map((p) => (
-                      <td key={p.period} className="px-2 py-1.5 text-[var(--text-secondary)]">
+                      <td key={p.period} className="px-2.5 py-2 text-[var(--text-secondary)]">
                         {p.score}
                       </td>
                     ))}
-                    <td className="px-3 py-1.5 font-black">{boxscore.home.score}</td>
+                    <td className="px-3.5 py-2 font-black">{boxscore.home.score}</td>
                   </tr>
                 </tbody>
               </table>
@@ -455,15 +484,22 @@ export default function GameDetailPage({
           ) : (
             <>
               {/* Team Comparison Card */}
-              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
-                <div className="flex items-center justify-between text-xs font-extrabold mb-3">
-                  <span>{game.away_abbr}</span>
-                  <span className="text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
-                    Team Comparison
-                  </span>
-                  <span>{game.home_abbr}</span>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-2.5 text-xs">
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
+                <div className="max-w-3xl mx-auto">
+                  <div className="flex items-center justify-between text-xs font-extrabold pb-3 mb-4 border-b border-[var(--border-subtle)]">
+                    <span className="inline-flex items-center gap-2">
+                      <TeamLogo abbr={game.away_abbr} color={game.away_color} size={24} />
+                      <span>{game.away_name}</span>
+                    </span>
+                    <span className="text-[10px] font-bold uppercase tracking-widest text-[var(--text-muted)]">
+                      Team Stats
+                    </span>
+                    <span className="inline-flex items-center gap-2">
+                      <span>{game.home_name}</span>
+                      <TeamLogo abbr={game.home_abbr} color={game.home_color} size={24} />
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-x-10 gap-y-3.5 text-xs">
                   {[
                     {
                       label: "FG%",
@@ -546,6 +582,7 @@ export default function GameDetailPage({
                       </div>
                     );
                   })}
+                  </div>
                 </div>
               </div>
 
