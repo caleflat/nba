@@ -1,0 +1,32 @@
+# Python
+.venv/
+python/.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Node / Next.js
+web/node_modules/
+web/.next/
+web/out/
+web/next-env.d.ts
+npm-debug.log*
+.env
+.env*.local
+
+# Local Data & DuckDB
+data/*.duckdb
+data/*.duckdb.wal
+data/*.duckdb.tmp
+data/raw/
+data/processed/
+*.parquet
+
+# macOS / Editor
+.DS_Store
+*.swp
+.idea/

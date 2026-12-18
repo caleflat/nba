@@ -1,0 +1,48 @@
+.PHONY: setup setup-py setup-web dev api web seed ingest model test lint clean
+
+PYTHON ?= /opt/homebrew/bin/python3.14
+VENV := python/.venv
+PIP := $(VENV)/bin/pip
+PY := $(VENV)/bin/python
+PATH := /opt/homebrew/bin:$(PATH)
+SEASONS ?= 2025-26 2026-27
+
+setup: setup-py setup-web
+
+setup-py:
+	$(PYTHON) -m venv $(VENV)
+	$(PIP) install --upgrade pip
+	$(PIP) install -e "python[dev]"
+
+setup-web:
+	cd web && npm install
+
+api:
+	$(VENV)/bin/uvicorn nba_core.api.main:app --reload --host 127.0.0.1 --port 8000
+
+web:
+	cd web && npm run dev
+
+dev:
+	@echo "Starting FastAPI (:8000) and Next.js (:3000)..."
+	@trap 'kill 0' EXIT; \
+	$(VENV)/bin/uvicorn nba_core.api.main:app --reload --host 127.0.0.1 --port 8000 & \
+	(cd web && npm run dev) & \
+	wait
+
+seed:
+	$(VENV)/bin/nba-seed
+
+ingest:
+	$(VENV)/bin/nba-ingest --seasons $(SEASONS)
+
+model:
+	$(VENV)/bin/nba-model
+
+test:
+	$(VENV)/bin/pytest python/tests -v
+	cd web && npx tsc --noEmit && npm run build
+
+lint:
+	$(VENV)/bin/ruff check python/src python/tests
+	cd web && npm run lint
