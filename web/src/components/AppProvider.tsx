@@ -11,6 +11,8 @@ interface AppContextValue {
   toggleTheme: () => void;
   season: string;
   setSeason: (s: string) => void;
+  modelVersion: string;
+  setModelVersion: (m: string) => void;
   meta: MetaResponse | null;
 }
 
@@ -19,6 +21,7 @@ const AppContext = createContext<AppContextValue | null>(null);
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [theme, setTheme] = useState<Theme>("dark");
   const [season, setSeason] = useState<string>("2026-27");
+  const [modelVersion, setModelVersion] = useState<string>("rapm_v2");
   const [meta, setMeta] = useState<MetaResponse | null>(null);
 
   useEffect(() => {
@@ -41,6 +44,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (m.current_season) {
           setSeason((prev) => (m.seasons.includes(prev) ? prev : m.current_season));
         }
+        if (m.model_versions?.length) {
+          setModelVersion((prev) =>
+            m.model_versions.includes(prev)
+              ? prev
+              : m.model_versions.includes("rapm_v2")
+                ? "rapm_v2"
+                : m.model_versions[0]
+          );
+        }
       })
       .catch(() => {
         // Handled per-page if API is offline
@@ -57,7 +69,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AppContext.Provider value={{ theme, toggleTheme, season, setSeason, meta }}>
+    <AppContext.Provider
+      value={{ theme, toggleTheme, season, setSeason, modelVersion, setModelVersion, meta }}
+    >
       {children}
     </AppContext.Provider>
   );

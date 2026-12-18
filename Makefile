@@ -6,7 +6,7 @@ PIP := $(VENV)/bin/pip
 PY := $(VENV)/bin/python
 export PATH := /opt/homebrew/bin:$(PATH)
 export PYTHONPATH := $(CURDIR)/python/src
-SEASONS ?= 2025-26 2026-27
+SEASONS ?= 2024-25 2025-26 2026-27
 
 setup: setup-py setup-web
 

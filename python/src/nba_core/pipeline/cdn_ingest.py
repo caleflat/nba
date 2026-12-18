@@ -187,7 +187,7 @@ def _extract_pbp_shots_and_stints(
         nonlocal seg_poss_h, seg_poss_a, seg_fgm_h, seg_fga_h, seg_fg3m_h, seg_tov_h, seg_oreb_h
         nonlocal seg_fgm_a, seg_fga_a, seg_fg3m_a, seg_tov_a, seg_oreb_a
         elapsed = max(0.0, end_sec - seg_start_sec)
-        poss = max(seg_poss_h, seg_poss_a)
+        poss = 0.5 * (seg_poss_h + seg_poss_a) if (seg_poss_h > 0 and seg_poss_a > 0) else max(seg_poss_h, seg_poss_a)
         if len(home_on) == 5 and len(away_on) == 5 and (elapsed >= 2.0 or poss > 0):
             h_pts = max(0, cur_h - seg_start_h)
             a_pts = max(0, cur_a - seg_start_a)
@@ -335,6 +335,13 @@ def _extract_pbp_shots_and_stints(
                         3 if is_three else 2,
                     )
                 )
+        elif action_type == "freethrow" and tid:
+            made_ft = str(act.get("shotResult") or "").lower() == "made"
+            if made_ft and ("2 of 2" in sub_type or "3 of 3" in sub_type):
+                if tid == home_team_id:
+                    seg_poss_h += 1.0
+                elif tid == away_team_id:
+                    seg_poss_a += 1.0
         elif action_type == "turnover" and tid:
             if tid == home_team_id:
                 seg_tov_h += 1

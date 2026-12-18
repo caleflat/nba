@@ -19,7 +19,7 @@ import type { PlayerRating } from "@/lib/types";
 const col = createColumnHelper<PlayerRating>();
 
 export default function PlayersLeaderboardPage() {
-  const { season, meta } = useAppContext();
+  const { season, modelVersion, meta } = useAppContext();
   const [players, setPlayers] = useState<PlayerRating[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -42,6 +42,7 @@ export default function PlayersLeaderboardPage() {
     api
       .getPlayers({
         season,
+        model_version: modelVersion,
         team: team || undefined,
         position: position !== "ALL" ? position : undefined,
         min_minutes: minMinutes,
@@ -63,7 +64,7 @@ export default function PlayersLeaderboardPage() {
     return () => {
       cancelled = true;
     };
-  }, [season, team, position, minMinutes, search]);
+  }, [season, modelVersion, team, position, minMinutes, search]);
 
   const kpis = useMemo(() => {
     if (!players.length) return null;
@@ -136,13 +137,13 @@ export default function PlayersLeaderboardPage() {
         cell: (info) => <span className="num text-xs font-semibold">{info.getValue().toFixed(1)}</span>,
       }),
       col.accessor("box_prior", {
-        header: "BOX",
+        header: modelVersion === "rapm_v2" ? "SPM" : "BOX",
         cell: (info) => (
           <span className="num text-xs text-[var(--text-secondary)]">{fmtSigned(info.getValue())}</span>
         ),
       }),
       col.accessor("on_off_component", {
-        header: "ON/OFF",
+        header: modelVersion === "rapm_v2" ? "RAPM Δ" : "ON/OFF",
         cell: (info) => (
           <span className="num text-xs text-[var(--text-secondary)]">{fmtSigned(info.getValue())}</span>
         ),
@@ -183,7 +184,7 @@ export default function PlayersLeaderboardPage() {
         cell: (info) => <span className="num text-xs">{fmtPct(info.getValue())}</span>,
       }),
     ],
-    []
+    [modelVersion]
   );
 
   const table = useReactTable({
@@ -202,7 +203,7 @@ export default function PlayersLeaderboardPage() {
           <h1 className="text-xl font-bold tracking-tight">Player Impact Leaderboard</h1>
           <p className="text-xs text-[var(--text-secondary)] mt-0.5">
             Points per 100 possessions above league average ({season} · model{" "}
-            <span className="num font-medium">baseline_v1</span>) with league percentile bars.
+            <span className="num font-medium">{modelVersion}</span>) with league percentile bars.
           </p>
         </div>
         <div className="text-xs text-[var(--text-muted)] num">

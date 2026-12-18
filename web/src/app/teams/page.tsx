@@ -6,7 +6,7 @@ import { api, fmtPct, fmtSigned } from "@/lib/api";
 import type { TeamRating } from "@/lib/types";
 
 export default function TeamsPage() {
-  const { season } = useAppContext();
+  const { season, modelVersion } = useAppContext();
   const [teams, setTeams] = useState<TeamRating[]>([]);
   const [avgOff, setAvgOff] = useState(114.0);
   const [avgDef, setAvgDef] = useState(114.0);
@@ -22,6 +22,7 @@ export default function TeamsPage() {
     api
       .getTeams({
         season,
+        model_version: modelVersion,
         conference: conference === "ALL" ? undefined : conference,
       })
       .then((res) => {
@@ -40,7 +41,7 @@ export default function TeamsPage() {
     return () => {
       cancelled = true;
     };
-  }, [season, conference]);
+  }, [season, modelVersion, conference]);
 
   // Compute SVG scatter bounds dynamically from team adjusted ratings
   const scatter = useMemo(() => {

@@ -16,8 +16,9 @@ const NAV_ITEMS = [
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { theme, toggleTheme, season, setSeason, meta } = useAppContext();
-  const seasons = meta?.seasons?.length ? meta.seasons : ["2026-27", "2025-26"];
+  const { theme, toggleTheme, season, setSeason, modelVersion, setModelVersion, meta } = useAppContext();
+  const seasons = meta?.seasons?.length ? meta.seasons : ["2026-27", "2025-26", "2024-25"];
+  const models = meta?.model_versions?.length ? meta.model_versions : ["rapm_v2", "baseline_v1"];
 
   return (
     <div className="min-h-screen flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
@@ -73,6 +74,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             )}
 
             <label className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+              <span className="hidden sm:inline">Model</span>
+              <select
+                aria-label="Select impact model"
+                value={modelVersion}
+                onChange={(e) => setModelVersion(e.target.value)}
+                className="num rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-xs font-medium text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-teal-500/40"
+              >
+                {models.map((m) => (
+                  <option key={m} value={m}>
+                    {m === "rapm_v2" ? "rapm_v2 (Prior RAPM)" : m}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
               <span className="hidden sm:inline">Season</span>
               <select
                 aria-label="Select NBA season"
@@ -124,8 +141,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6">{children}</main>
 
       <footer className="border-t border-[var(--border-subtle)] py-4 text-center text-xs text-[var(--text-muted)]">
-        CourtMetric Local Analytics Engine · DuckDB + FastAPI + Next.js · Model{" "}
-        <span className="num font-medium text-[var(--text-secondary)]">baseline_v1</span> (RAPM-ready)
+        CourtMetric Local Analytics Engine · DuckDB + FastAPI + Next.js · Active Model{" "}
+        <span className="num font-medium text-[var(--text-secondary)]">{modelVersion}</span>
       </footer>
     </div>
   );

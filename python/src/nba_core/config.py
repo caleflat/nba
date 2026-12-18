@@ -21,13 +21,13 @@ class Settings(BaseSettings):
 
     data_dir: Path = REPO_ROOT / "data"
     db_path: Path = REPO_ROOT / "data" / "nba.duckdb"
-    raw_dir: Path = REPO_ROOT / "data" / "raw"
+    raw_dir: Path = Path("/tmp/courtmetric_cache")
     processed_dir: Path = REPO_ROOT / "data" / "processed"
 
-    default_seasons: list[str] = ["2025-26", "2026-27"]
+    default_seasons: list[str] = ["2024-25", "2025-26", "2026-27"]
     current_season: str = "2026-27"
     prior_season: str = "2025-26"
-    default_model_version: str = "baseline_v1"
+    default_model_version: str = "rapm_v2"
 
     nba_api_timeout: int = 30
     nba_api_delay_seconds: float = 0.75
