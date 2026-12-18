@@ -1,8 +1,9 @@
 "use client";
 
-import React, { use, useEffect, useState } from "react";
+import React, { use, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, MapPin, RefreshCw } from "lucide-react";
+import { useAppContext } from "@/components/AppProvider";
 import { ShotChartSVG } from "@/components/ShotChartSVG";
 import { TeamLogo } from "@/components/TeamLogo";
 import { api, fmtPct, fmtSigned, formatGameDate } from "@/lib/api";
@@ -153,28 +154,48 @@ export default function GameDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = use(params);
+  const { scoreFlash } = useAppContext();
   const initialCached = api.peekGameDetail(id);
   const [data, setData] = useState<GameDetailResponse | null>(() => initialCached);
-  const [tab, setTab] = useState<"boxscore" | "pbp" | "shots">(() =>
+  const [tab, setTab] = useState<"boxscore" | "winprob" | "shots">(() =>
     initialCached && !initialCached.boxscore && initialCached.pbp.length > 0
-      ? "pbp"
+      ? "winprob"
       : "boxscore"
   );
   const [hoveredEv, setHoveredEv] = useState<PbpEvent | null>(null);
   const [periodFilter, setPeriodFilter] = useState<number | "ALL">("ALL");
   const [shotTeamFilter, setShotTeamFilter] = useState<string>("ALL");
+  const [newEventNums, setNewEventNums] = useState<Set<number>>(new Set());
+  const prevMaxEventRef = useRef<number>(
+    initialCached?.pbp?.length ? initialCached.pbp[initialCached.pbp.length - 1].event_num : 0
+  );
   const [loading, setLoading] = useState(() => !initialCached);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const applyGameUpdate = (res: GameDetailResponse, highlightNew: boolean) => {
+    if (highlightNew && res.pbp.length > 0) {
+      const prevMax = prevMaxEventRef.current;
+      const incoming = res.pbp.filter((e) => e.event_num > prevMax).map((e) => e.event_num);
+      if (incoming.length > 0 && prevMax > 0) {
+        setNewEventNums(new Set(incoming));
+        window.setTimeout(() => setNewEventNums(new Set()), 3000);
+      }
+      prevMaxEventRef.current = res.pbp[res.pbp.length - 1].event_num;
+    } else if (res.pbp.length > 0) {
+      prevMaxEventRef.current = res.pbp[res.pbp.length - 1].event_num;
+    }
+    setData(res);
+  };
 
   const fetchLatest = (force: boolean) => {
     if (force) setRefreshing(true);
     return api
       .getGameDetail(id, force)
       .then((res) => {
-        setData(res);
+        applyGameUpdate(res, force);
         if (!res.boxscore && res.pbp.length > 0) {
-          setTab("pbp");
+          setTab("winprob");
         } else if (!res.boxscore && res.shots) {
           setTab("shots");
         }
@@ -192,7 +213,7 @@ export default function GameDetailPage({
     let cancelled = false;
     const cached = api.peekGameDetail(id);
     if (cached) {
-      setData(cached);
+      applyGameUpdate(cached, false);
       setLoading(false);
     } else {
       setLoading(true);
@@ -202,9 +223,9 @@ export default function GameDetailPage({
       .getGameDetail(id, false)
       .then((res) => {
         if (!cancelled) {
-          setData(res);
+          applyGameUpdate(res, false);
           if (!res.boxscore && res.pbp.length > 0) {
-            setTab("pbp");
+            setTab("winprob");
           } else if (!res.boxscore && res.shots) {
             setTab("shots");
           }
@@ -221,24 +242,41 @@ export default function GameDetailPage({
     };
   }, [id]);
 
-  // Auto-poll live box score, play-by-play, and win probability every 20s while LIVE
+  // Auto-poll live box score, play-by-play, and win probability every 6s while LIVE
   const isLive = data?.game.status === "live";
   useEffect(() => {
     if (!isLive) return;
     let cancelled = false;
     const timer = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
       api
         .getGameDetail(id, true)
         .then((res) => {
-          if (!cancelled) setData(res);
+          if (!cancelled) applyGameUpdate(res, true);
         })
         .catch(() => {});
-    }, 20_000);
+    }, 6_000);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
   }, [id, isLive]);
+
+  // Also refresh immediately when the global WebSocket flashes a score change for this game
+  const thisGameFlashed = Boolean(scoreFlash[id]?.home || scoreFlash[id]?.away);
+  useEffect(() => {
+    if (!thisGameFlashed || !isLive) return;
+    let cancelled = false;
+    api
+      .getGameDetail(id, true)
+      .then((res) => {
+        if (!cancelled) applyGameUpdate(res, true);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [id, isLive, thisGameFlashed]);
 
   if (loading) {
     return (
@@ -342,7 +380,11 @@ export default function GameDetailPage({
                   </div>
                 </div>
               </div>
-              <div className="num text-4xl sm:text-5xl font-black tracking-tight shrink-0 pl-2">
+              <div
+                className={`num text-4xl sm:text-5xl font-black tracking-tight shrink-0 px-2 rounded-lg transition-colors duration-500 ${
+                  scoreFlash[id]?.away ? "bg-emerald-500/25 text-emerald-600 dark:text-emerald-300" : ""
+                }`}
+              >
                 {game.away_score !== null ? game.away_score : fmtPct(game.away_win_prob, 0)}
               </div>
             </Link>
@@ -377,7 +419,11 @@ export default function GameDetailPage({
               href={`/teams/${game.home_abbr}`}
               className="flex items-center justify-between md:justify-start gap-4 group"
             >
-              <div className="num text-4xl sm:text-5xl font-black tracking-tight shrink-0 pr-2">
+              <div
+                className={`num text-4xl sm:text-5xl font-black tracking-tight shrink-0 px-2 rounded-lg transition-colors duration-500 ${
+                  scoreFlash[id]?.home ? "bg-emerald-500/25 text-emerald-600 dark:text-emerald-300" : ""
+                }`}
+              >
                 {game.home_score !== null ? game.home_score : fmtPct(game.home_win_prob, 0)}
               </div>
               <div className="flex items-center gap-3.5 min-w-0">
@@ -450,29 +496,32 @@ export default function GameDetailPage({
         </div>
       </div>
 
-      {/* Game Center Navigation Tabs */}
-      <div className="inline-flex rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5">
-        {(
-          [
-            { id: "boxscore", label: "Box Score & Team Stats" },
-            { id: "pbp", label: "Win Probability & PBP" },
-            { id: "shots", label: "Game Shot Chart" },
-          ] as const
-        ).map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setTab(t.id)}
-            className={`px-3.5 py-1.5 rounded text-xs font-semibold transition-colors cursor-pointer ${
-              tab === t.id
-                ? "bg-red-600 text-white"
-                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      {/* Split-Screen GameCast Layout: Left (Box Score / Win Prob / Shot Chart) | Right (Sticky Live Play-by-Play) */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+        {/* Main Left Column */}
+        <div className="xl:col-span-8 space-y-5 min-w-0">
+          <div className="inline-flex rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5">
+            {(
+              [
+                { id: "boxscore", label: "Box Score & Team Stats" },
+                { id: "winprob", label: "Win Probability" },
+                { id: "shots", label: "Game Shot Chart" },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id)}
+                className={`px-3.5 py-1.5 rounded text-xs font-semibold transition-colors cursor-pointer ${
+                  tab === t.id
+                    ? "bg-red-600 text-white"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
 
       {/* TAB 1: Full Box Score & Team Comparison */}
       {tab === "boxscore" && (
@@ -593,159 +642,104 @@ export default function GameDetailPage({
         </div>
       )}
 
-      {/* TAB 2: Win Probability & Play-by-Play */}
-      {tab === "pbp" && (
-        <div className="space-y-5">
-          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-              <div>
-                <h2 className="text-sm font-extrabold">
-                  Win Probability ({game.home_abbr} Home)
-                </h2>
-                <p className="text-[11px] text-[var(--text-muted)]">
-                  Above 50% favors {game.home_abbr}; below 50% favors {game.away_abbr}.
-                </p>
-              </div>
-              {hoveredEv && (
-                <div className="text-xs px-3 py-1 rounded-md bg-[var(--bg-subtle)] border border-[var(--border-subtle)] num">
-                  Q{hoveredEv.period} {hoveredEv.clock} · {game.away_abbr}{" "}
-                  {hoveredEv.away_score} - {hoveredEv.home_score} {game.home_abbr} ·{" "}
-                  <strong>
-                    {game.home_abbr} {fmtPct(hoveredEv.home_win_prob, 1)}
-                  </strong>
-                </div>
-              )}
+      {/* TAB 2: Win Probability */}
+      {tab === "winprob" && (
+        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <div>
+              <h2 className="text-sm font-extrabold">
+                Win Probability ({game.home_abbr} Home)
+              </h2>
+              <p className="text-[11px] text-[var(--text-muted)]">
+                Above 50% favors {game.home_abbr}; below 50% favors {game.away_abbr}.
+              </p>
             </div>
-
-            {pbp.length === 0 ? (
-              <div className="py-10 text-center text-xs text-[var(--text-muted)]">
-                In-game play-by-play win probability is available for completed games with ingested PBP events.
-              </div>
-            ) : (
-              <div className="w-full overflow-x-auto">
-                <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-auto max-h-[260px]">
-                  {[0, 720, 1440, 2160, 2880].map((sec, idx) => (
-                    <g key={sec}>
-                      <line
-                        x1={xScale(sec)}
-                        y1={pad.top}
-                        x2={xScale(sec)}
-                        y2={h - pad.bottom}
-                        stroke="currentColor"
-                        className="text-[var(--border-subtle)]"
-                      />
-                      {idx < 4 && (
-                        <text
-                          x={xScale(sec + 360)}
-                          y={h - 10}
-                          textAnchor="middle"
-                          className="fill-[var(--text-muted)] text-[10px] font-medium"
-                        >
-                          Q{idx + 1}
-                        </text>
-                      )}
-                    </g>
-                  ))}
-
-                  <line
-                    x1={pad.left}
-                    y1={yScale(0.5)}
-                    x2={w - pad.right}
-                    y2={yScale(0.5)}
-                    stroke="currentColor"
-                    strokeDasharray="4 4"
-                    className="text-[var(--text-muted)]"
-                  />
-                  {[1, 0.75, 0.5, 0.25, 0].map((p) => (
-                    <text
-                      key={p}
-                      x={pad.left - 8}
-                      y={yScale(p) + 3}
-                      textAnchor="end"
-                      className="fill-[var(--text-muted)] text-[10px] num"
-                    >
-                      {Math.round(p * 100)}%
-                    </text>
-                  ))}
-
-                  <path
-                    d={pathD}
-                    fill="none"
-                    stroke="var(--accent)"
-                    strokeWidth={2.25}
-                    strokeLinejoin="round"
-                  />
-
-                  {pbp.map((ev) => (
-                    <circle
-                      key={ev.event_num}
-                      cx={xScale(ev.seconds_elapsed)}
-                      cy={yScale(ev.home_win_prob)}
-                      r={hoveredEv?.event_num === ev.event_num ? 5 : 2.5}
-                      fill={
-                        hoveredEv?.event_num === ev.event_num
-                          ? "var(--accent)"
-                          : "transparent"
-                      }
-                      onMouseEnter={() => setHoveredEv(ev)}
-                      className="cursor-pointer"
-                    />
-                  ))}
-                </svg>
+            {hoveredEv && (
+              <div className="text-xs px-3 py-1 rounded-md bg-[var(--bg-subtle)] border border-[var(--border-subtle)] num">
+                Q{hoveredEv.period} {hoveredEv.clock} · {game.away_abbr}{" "}
+                {hoveredEv.away_score} - {hoveredEv.home_score} {game.home_abbr} ·{" "}
+                <strong>
+                  {game.home_abbr} {fmtPct(hoveredEv.home_win_prob, 1)}
+                </strong>
               </div>
             )}
           </div>
 
-          {pbp.length > 0 && (
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden">
-              <div className="px-4 py-3 border-b border-[var(--border-subtle)] flex items-center justify-between">
-                <h2 className="text-sm font-extrabold">
-                  Play-by-Play ({visiblePbp.length} plays)
-                </h2>
-                <div className="inline-flex rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-xs">
-                  {(["ALL", 1, 2, 3, 4] as const).map((q) => (
-                    <button
-                      key={String(q)}
-                      type="button"
-                      onClick={() => setPeriodFilter(q)}
-                      className={`px-2 py-0.5 rounded font-semibold cursor-pointer ${
-                        periodFilter === q
-                          ? "bg-red-600 text-white"
-                          : "text-[var(--text-secondary)]"
-                      }`}
-                    >
-                      {q === "ALL" ? "All" : `Q${q}`}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="max-h-[420px] overflow-y-auto divide-y divide-[var(--border-subtle)] text-xs">
-                {visiblePbp.map((ev) => (
-                  <div
-                    key={ev.event_num}
-                    className="px-4 py-2 flex items-center justify-between gap-4 hover:bg-[var(--bg-subtle)]/40"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span className="num text-[11px] text-[var(--text-muted)] w-14 shrink-0">
-                        Q{ev.period} {ev.clock}
-                      </span>
-                      <span className="num text-[11px] font-bold w-9 shrink-0 text-[var(--text-secondary)]">
-                        {ev.team_abbr || "—"}
-                      </span>
-                      <span className="truncate">{ev.description}</span>
-                    </div>
-                    <div className="flex items-center gap-4 shrink-0 num">
-                      <span className="font-bold">
-                        {ev.away_score}-{ev.home_score}
-                      </span>
-                      <span className="text-[11px] text-[var(--text-muted)] w-12 text-right">
-                        {fmtPct(ev.home_win_prob, 0)}
-                      </span>
-                    </div>
-                  </div>
+          {pbp.length === 0 ? (
+            <div className="py-10 text-center text-xs text-[var(--text-muted)]">
+              In-game win probability updates automatically once tip-off begins.
+            </div>
+          ) : (
+            <div className="w-full overflow-x-auto">
+              <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-auto max-h-[280px]">
+                {[0, 720, 1440, 2160, 2880].map((sec, idx) => (
+                  <g key={sec}>
+                    <line
+                      x1={xScale(sec)}
+                      y1={pad.top}
+                      x2={xScale(sec)}
+                      y2={h - pad.bottom}
+                      stroke="currentColor"
+                      className="text-[var(--border-subtle)]"
+                    />
+                    {idx < 4 && (
+                      <text
+                        x={xScale(sec + 360)}
+                        y={h - 10}
+                        textAnchor="middle"
+                        className="fill-[var(--text-muted)] text-[10px] font-medium"
+                      >
+                        Q{idx + 1}
+                      </text>
+                    )}
+                  </g>
                 ))}
-              </div>
+
+                <line
+                  x1={pad.left}
+                  y1={yScale(0.5)}
+                  x2={w - pad.right}
+                  y2={yScale(0.5)}
+                  stroke="currentColor"
+                  strokeDasharray="4 4"
+                  className="text-[var(--text-muted)]"
+                />
+                {[1, 0.75, 0.5, 0.25, 0].map((p) => (
+                  <text
+                    key={p}
+                    x={pad.left - 8}
+                    y={yScale(p) + 3}
+                    textAnchor="end"
+                    className="fill-[var(--text-muted)] text-[10px] num"
+                  >
+                    {Math.round(p * 100)}%
+                  </text>
+                ))}
+
+                <path
+                  d={pathD}
+                  fill="none"
+                  stroke="var(--accent)"
+                  strokeWidth={2.25}
+                  strokeLinejoin="round"
+                />
+
+                {pbp.map((ev) => (
+                  <circle
+                    key={ev.event_num}
+                    cx={xScale(ev.seconds_elapsed)}
+                    cy={yScale(ev.home_win_prob)}
+                    r={hoveredEv?.event_num === ev.event_num ? 5 : 2.5}
+                    fill={
+                      hoveredEv?.event_num === ev.event_num
+                        ? "var(--accent)"
+                        : "transparent"
+                    }
+                    onMouseEnter={() => setHoveredEv(ev)}
+                    className="cursor-pointer"
+                  />
+                ))}
+              </svg>
             </div>
           )}
         </div>
@@ -793,6 +787,103 @@ export default function GameDetailPage({
           )}
         </div>
       )}
+        </div>
+
+        {/* Sticky Live Play-by-Play Right Column */}
+        <aside className="xl:col-span-4 xl:sticky xl:top-20 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden">
+          <div className="px-4 py-3 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              {game.status === "live" && (
+                <span className="h-2 w-2 rounded-full bg-red-500 animate-pulse shrink-0" />
+              )}
+              <h2 className="text-xs font-extrabold uppercase tracking-wider truncate">
+                {game.status === "live" ? "Live Play-by-Play" : "Play-by-Play"}
+              </h2>
+              <span className="num text-[10px] font-semibold text-[var(--text-muted)]">
+                ({visiblePbp.length})
+              </span>
+            </div>
+
+            <div className="inline-flex rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[10px] shrink-0">
+              {(["ALL", 1, 2, 3, 4] as const).map((q) => (
+                <button
+                  key={String(q)}
+                  type="button"
+                  onClick={() => setPeriodFilter(q)}
+                  className={`px-1.5 py-0.5 rounded font-bold cursor-pointer ${
+                    periodFilter === q
+                      ? "bg-red-600 text-white"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  {q === "ALL" ? "All" : `Q${q}`}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {visiblePbp.length === 0 ? (
+            <div className="p-8 text-center text-xs text-[var(--text-muted)]">
+              Play-by-play updates stream here live once tip-off begins.
+            </div>
+          ) : (
+            <div className="max-h-[680px] overflow-y-auto divide-y divide-[var(--border-subtle)] text-xs">
+              {visiblePbp.map((ev) => {
+                const isNew = newEventNums.has(ev.event_num);
+                const teamColor =
+                  ev.team_abbr === game.home_abbr
+                    ? game.home_color
+                    : ev.team_abbr === game.away_abbr
+                      ? game.away_color
+                      : "#64748b";
+                return (
+                  <div
+                    key={ev.event_num}
+                    className={`px-3.5 py-2.5 flex items-start justify-between gap-3 transition-colors duration-700 ${
+                      isNew
+                        ? "bg-emerald-500/15"
+                        : "hover:bg-[var(--bg-subtle)]/40"
+                    }`}
+                  >
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <div className="pt-0.5 shrink-0">
+                        {ev.team_abbr ? (
+                          <TeamLogo abbr={ev.team_abbr} color={teamColor} size={18} />
+                        ) : (
+                          <span className="inline-block w-[18px] h-[18px]" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 text-[10px] font-bold text-[var(--text-muted)] num">
+                          <span>Q{ev.period} {ev.clock}</span>
+                          {ev.team_abbr && <span>· {ev.team_abbr}</span>}
+                          {isNew && (
+                            <span className="px-1 py-0.2 rounded bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-[9px] uppercase">
+                              New
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs leading-snug text-[var(--text-primary)] mt-0.5 break-words">
+                          {ev.description}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="text-right shrink-0 num">
+                      <div className="text-xs font-extrabold">
+                        {ev.away_score}-{ev.home_score}
+                      </div>
+                      <div className="text-[10px] text-[var(--text-muted)]">
+                        {game.home_abbr} {fmtPct(ev.home_win_prob, 0)}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </aside>
+      </div>
     </div>
   );
 }
