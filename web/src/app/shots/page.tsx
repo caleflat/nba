@@ -17,9 +17,18 @@ function ShotChartContent() {
   const [period, setPeriod] = useState<string>("");
   const [mode, setMode] = useState<"hexbin" | "scatter">("hexbin");
 
-  const [roster, setRoster] = useState<PlayerStat[]>([]);
-  const [data, setData] = useState<ShotChartResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const initialRoster = api.peekPlayers({ season, team: team || undefined, limit: 300 });
+  const initialShots = api.peekShots({
+    season,
+    team: team || undefined,
+    player_id: playerId ? Number(playerId) : undefined,
+    period: period ? Number(period) : undefined,
+    limit: 2500,
+  });
+
+  const [roster, setRoster] = useState<PlayerStat[]>(() => initialRoster?.players ?? []);
+  const [data, setData] = useState<ShotChartResponse | null>(() => initialShots);
+  const [loading, setLoading] = useState(() => !initialShots);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -35,16 +44,23 @@ function ShotChartContent() {
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
+    const params = {
+      season,
+      team: team || undefined,
+      player_id: playerId ? Number(playerId) : undefined,
+      period: period ? Number(period) : undefined,
+      limit: 2500,
+    };
+    const cached = api.peekShots(params);
+    if (cached) {
+      setData(cached);
+      setLoading(false);
+    } else if (!data) {
+      setLoading(true);
+    }
     setError(null);
     api
-      .getShots({
-        season,
-        team: team || undefined,
-        player_id: playerId ? Number(playerId) : undefined,
-        period: period ? Number(period) : undefined,
-        limit: 2500,
-      })
+      .getShots(params)
       .then((res) => {
         if (!cancelled) setData(res);
       })
@@ -57,6 +73,7 @@ function ShotChartContent() {
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [season, team, playerId, period]);
 
   return (

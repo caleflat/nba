@@ -146,15 +146,23 @@ function ConferenceTable({
 export default function StandingsPage() {
   const router = useRouter();
   const { season } = useAppContext();
-  const [data, setData] = useState<StandingsResponse | null>(null);
+  const [data, setData] = useState<StandingsResponse | null>(() =>
+    api.peekStandings({ season })
+  );
   const [view, setView] = useState<"standings" | "efficiency">("standings");
   const [hovered, setHovered] = useState<StandingRow | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !api.peekStandings({ season }));
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
+    const cached = api.peekStandings({ season });
+    if (cached) {
+      setData(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError(null);
     api
       .getStandings({ season })

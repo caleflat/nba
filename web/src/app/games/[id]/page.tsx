@@ -151,17 +151,28 @@ export default function GameDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = use(params);
-  const [data, setData] = useState<GameDetailResponse | null>(null);
-  const [tab, setTab] = useState<"boxscore" | "pbp" | "shots">("boxscore");
+  const initialCached = api.peekGameDetail(id);
+  const [data, setData] = useState<GameDetailResponse | null>(() => initialCached);
+  const [tab, setTab] = useState<"boxscore" | "pbp" | "shots">(() =>
+    initialCached && !initialCached.boxscore && initialCached.pbp.length > 0
+      ? "pbp"
+      : "boxscore"
+  );
   const [hoveredEv, setHoveredEv] = useState<PbpEvent | null>(null);
   const [periodFilter, setPeriodFilter] = useState<number | "ALL">("ALL");
   const [shotTeamFilter, setShotTeamFilter] = useState<string>("ALL");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !initialCached);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
+    const cached = api.peekGameDetail(id);
+    if (cached) {
+      setData(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError(null);
     api
       .getGameDetail(id)

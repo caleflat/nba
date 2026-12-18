@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Literal
 
 import duckdb
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from nba_core.api.live_nba import _norm_name, fetch_game_boxscore, fetch_live_scoreboard
@@ -535,6 +535,25 @@ def create_app(db_path: Path | None = None) -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @app.middleware("http")
+    async def _add_cache_headers(request: Request, call_next):
+        response = await call_next(request)
+        if request.method == "GET" and response.status_code == 200:
+            path = request.url.path
+            if path == "/api/scoreboard":
+                response.headers.setdefault(
+                    "Cache-Control", "public, max-age=15, s-maxage=20, stale-while-revalidate=30"
+                )
+            elif path.startswith("/api/games/") and path != "/api/games/":
+                response.headers.setdefault(
+                    "Cache-Control", "public, max-age=30, s-maxage=30, stale-while-revalidate=60"
+                )
+            elif path.startswith("/api/") and path != "/api/health":
+                response.headers.setdefault(
+                    "Cache-Control", "public, max-age=120, s-maxage=300, stale-while-revalidate=600"
+                )
+        return response
 
     @app.on_event("startup")
     def _startup_sync() -> None:

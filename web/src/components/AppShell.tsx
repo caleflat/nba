@@ -16,6 +16,7 @@ import {
 import { useAppContext } from "./AppProvider";
 import { ScoreboardTicker } from "./ScoreboardTicker";
 import { GlobalSearch } from "./GlobalSearch";
+import { api } from "@/lib/api";
 
 const NAV_ITEMS = [
   { href: "/", label: "Home", icon: Home },
@@ -67,6 +68,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <Link
                     key={href}
                     href={href}
+                    prefetch
+                    onMouseEnter={() =>
+                      api.prefetchRouteData(href, season, meta?.current_season ?? "2026-27")
+                    }
+                    onFocus={() =>
+                      api.prefetchRouteData(href, season, meta?.current_season ?? "2026-27")
+                    }
                     className={`relative inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-semibold transition-colors ${
                       active
                         ? "text-red-600 dark:text-red-400 bg-red-500/10"

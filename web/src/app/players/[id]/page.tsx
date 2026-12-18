@@ -13,16 +13,34 @@ export default function PlayerProfilePage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = use(params);
-  const [profile, setProfile] = useState<PlayerProfileResponse | null>(null);
-  const [shotSeason, setShotSeason] = useState<string>("2026-27");
+  const initialCached = api.peekPlayerProfile(id);
+  const [profile, setProfile] = useState<PlayerProfileResponse | null>(() => initialCached);
+  const [shotSeason, setShotSeason] = useState<string>(
+    () => initialCached?.seasons?.[0]?.season ?? "2026-27"
+  );
   const [shotMode, setShotMode] = useState<"hexbin" | "scatter">("hexbin");
-  const [shots, setShots] = useState<ShotChartResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [shots, setShots] = useState<ShotChartResponse | null>(() =>
+    initialCached
+      ? api.peekShots({
+          season: initialCached.seasons?.[0]?.season ?? "2026-27",
+          player_id: initialCached.player_id,
+          limit: 2000,
+        })
+      : null
+  );
+  const [loading, setLoading] = useState(() => !initialCached);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
+    const cached = api.peekPlayerProfile(id);
+    if (cached) {
+      setProfile(cached);
+      if (cached.seasons.length > 0) setShotSeason(cached.seasons[0].season);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError(null);
     api
       .getPlayerProfile(id)

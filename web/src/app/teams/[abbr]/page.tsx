@@ -15,15 +15,24 @@ export default function TeamHubPage({
 }) {
   const { abbr } = use(params);
   const { season } = useAppContext();
-  const [data, setData] = useState<TeamDetailResponse | null>(null);
-  const [shots, setShots] = useState<ShotChartResponse | null>(null);
+  const initialCached = api.peekTeamDetail(abbr, { season });
+  const [data, setData] = useState<TeamDetailResponse | null>(() => initialCached);
+  const [shots, setShots] = useState<ShotChartResponse | null>(() =>
+    api.peekShots({ season, team: abbr.toUpperCase(), limit: 2500 })
+  );
   const [tab, setTab] = useState<"roster" | "schedule" | "shots" | "lineups">("roster");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !initialCached);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
+    const cached = api.peekTeamDetail(abbr, { season });
+    if (cached) {
+      setData(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError(null);
     api
       .getTeamDetail(abbr, { season })

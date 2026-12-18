@@ -20,14 +20,25 @@ import type {
 
 export default function HomeHubPage() {
   const { season, scoreboard } = useAppContext();
-  const [standings, setStandings] = useState<StandingsResponse | null>(null);
-  const [leaders, setLeaders] = useState<LeadersResponse | null>(null);
+  const [standings, setStandings] = useState<StandingsResponse | null>(() =>
+    api.peekStandings({ season })
+  );
+  const [leaders, setLeaders] = useState<LeadersResponse | null>(() =>
+    api.peekLeaders({ season })
+  );
   const [standingsConf, setStandingsConf] = useState<"East" | "West">("East");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(
+    () => !(api.peekStandings({ season }) && api.peekLeaders({ season }))
+  );
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
+    const cachedSt = api.peekStandings({ season });
+    const cachedLd = api.peekLeaders({ season });
+    if (cachedSt) setStandings(cachedSt);
+    if (cachedLd) setLeaders(cachedLd);
+    setLoading(!(cachedSt && cachedLd));
+
     Promise.all([api.getStandings({ season }), api.getLeaders({ season })])
       .then(([st, ld]) => {
         if (!cancelled) {

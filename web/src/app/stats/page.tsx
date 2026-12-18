@@ -53,28 +53,51 @@ function StatsContent() {
   const [minGp, setMinGp] = useState(10);
   const [search, setSearch] = useState("");
 
-  const [players, setPlayers] = useState<PlayerStat[]>([]);
-  const [totalCount, setTotalCount] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const queryParams = {
+    season,
+    per_mode: perMode,
+    team: team || undefined,
+    position: position === "ALL" ? undefined : position,
+    min_gp: minGp,
+    search: search.trim() || undefined,
+    sort_by: sortBy,
+    sort_dir: sortDir,
+    limit: 120,
+  };
+
+  const initialCached = api.peekPlayers(queryParams);
+  const [players, setPlayers] = useState<PlayerStat[]>(() => initialCached?.players ?? []);
+  const [totalCount, setTotalCount] = useState(() => initialCached?.total_count ?? 0);
+  const [loading, setLoading] = useState(() => !initialCached);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
+    const params = {
+      season,
+      per_mode: perMode,
+      team: team || undefined,
+      position: position === "ALL" ? undefined : position,
+      min_gp: minGp,
+      search: search.trim() || undefined,
+      sort_by: sortBy,
+      sort_dir: sortDir,
+      limit: 120,
+    };
+    const cached = api.peekPlayers(params);
+    if (cached) {
+      setPlayers(cached.players);
+      setTotalCount(cached.total_count);
+      setLoading(false);
+      return;
+    }
+
     setError(null);
+    const delay = search.trim() ? 140 : 0;
     const timer = window.setTimeout(() => {
+      if (players.length === 0) setLoading(true);
       api
-        .getPlayers({
-          season,
-          per_mode: perMode,
-          team: team || undefined,
-          position: position === "ALL" ? undefined : position,
-          min_gp: minGp,
-          search: search.trim() || undefined,
-          sort_by: sortBy,
-          sort_dir: sortDir,
-          limit: 120,
-        })
+        .getPlayers(params)
         .then((res) => {
           if (!cancelled) {
             setPlayers(res.players);
@@ -87,12 +110,13 @@ function StatsContent() {
         .finally(() => {
           if (!cancelled) setLoading(false);
         });
-    }, 120);
+    }, delay);
 
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [season, perMode, team, position, minGp, search, sortBy, sortDir]);
 
   const toggleSort = (key: SortKey) => {

@@ -20,8 +20,10 @@ const AppContext = createContext<AppContextValue | null>(null);
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [theme, setTheme] = useState<Theme>("light");
   const [season, setSeason] = useState<string>("2026-27");
-  const [meta, setMeta] = useState<MetaResponse | null>(null);
-  const [scoreboard, setScoreboard] = useState<ScoreboardResponse | null>(null);
+  const [meta, setMeta] = useState<MetaResponse | null>(() => api.peekMeta());
+  const [scoreboard, setScoreboard] = useState<ScoreboardResponse | null>(() =>
+    api.peekScoreboard()
+  );
 
   useEffect(() => {
     const saved = window.localStorage.getItem("nba-theme") as Theme | null;
@@ -44,30 +46,38 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setSeason((prev) => (m.seasons.includes(prev) ? prev : m.current_season));
         }
       })
-      .catch(() => {
-        // Handled per-page if API is offline
-      });
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
     let active = true;
-    const load = () => {
+    const load = (force = false) => {
       api
-        .getScoreboard()
+        .getScoreboard(force)
         .then((sb) => {
           if (active) setScoreboard(sb);
         })
-        .catch(() => {
-          // Ticker stays hidden if unavailable
-        });
+        .catch(() => {});
     };
-    load();
-    const timer = window.setInterval(load, 45_000);
+    load(false);
+    const timer = window.setInterval(() => load(true), 45_000);
     return () => {
       active = false;
       window.clearInterval(timer);
     };
   }, []);
+
+  // Quietly warm core tab data after initial paint so tab navigation is instant
+  useEffect(() => {
+    const currentSeason = meta?.current_season ?? "2026-27";
+    const timer = window.setTimeout(() => {
+      api.prefetchRouteData("/", season, currentSeason);
+      api.prefetchRouteData("/games", season, currentSeason);
+      api.prefetchRouteData("/stats", season, currentSeason);
+      api.prefetchRouteData("/lineups", season, currentSeason);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [season, meta?.current_season]);
 
   const toggleTheme = () => {
     setTheme((prev) => {

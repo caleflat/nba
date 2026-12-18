@@ -9,10 +9,18 @@ import type { GamePrediction } from "@/lib/types";
 
 export default function GamesPage() {
   const { season, meta } = useAppContext();
-  const [status, setStatus] = useState<"scheduled" | "final" | "all">("final");
+  const defaultStatus: "all" | "final" =
+    season === (meta?.current_season ?? "2026-27") ? "all" : "final";
+  const [status, setStatus] = useState<"scheduled" | "final" | "all">(defaultStatus);
   const [team, setTeam] = useState("");
-  const [games, setGames] = useState<GamePrediction[]>([]);
-  const [loading, setLoading] = useState(true);
+  const initialCached = api.peekGames({
+    season,
+    status,
+    team: team || undefined,
+    limit: 80,
+  });
+  const [games, setGames] = useState<GamePrediction[]>(() => initialCached?.games ?? []);
+  const [loading, setLoading] = useState(() => !initialCached);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -21,15 +29,22 @@ export default function GamesPage() {
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
+    const params = {
+      season,
+      status,
+      team: team || undefined,
+      limit: 80,
+    };
+    const cached = api.peekGames(params);
+    if (cached) {
+      setGames(cached.games);
+      setLoading(false);
+    } else if (games.length === 0) {
+      setLoading(true);
+    }
     setError(null);
     api
-      .getGames({
-        season,
-        status,
-        team: team || undefined,
-        limit: 80,
-      })
+      .getGames(params)
       .then((res) => {
         if (!cancelled) setGames(res.games);
       })
@@ -42,6 +57,7 @@ export default function GamesPage() {
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [season, status, team]);
 
   const grouped = games.reduce<Record<string, GamePrediction[]>>((acc, g) => {

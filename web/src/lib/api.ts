@@ -13,37 +13,110 @@ import type {
   TeamDetailResponse,
 } from "./types";
 
-async function fetchJson<T>(
-  path: string,
-  params?: Record<string, string | number | undefined | null>
-): Promise<T> {
+type QueryParams = Record<string, string | number | undefined | null>;
+
+interface CacheEntry {
+  data: unknown;
+  fetchedAt: number;
+  ttlMs: number;
+}
+
+const RESPONSE_CACHE = new Map<string, CacheEntry>();
+const INFLIGHT = new Map<string, Promise<unknown>>();
+const MAX_CACHE_ENTRIES = 160;
+
+const DEFAULT_TTL_MS = 5 * 60_000; // 5 minutes for season stats/standings/shots/profiles
+const SCOREBOARD_TTL_MS = 30_000; // 30 seconds for live scoreboard
+const GAME_DETAIL_TTL_MS = 45_000; // 45 seconds for live/recent game center
+
+function buildUrl(path: string, params?: QueryParams): string {
   const qs = new URLSearchParams();
   if (params) {
-    for (const [k, v] of Object.entries(params)) {
+    // Sort keys so semantically identical queries hit the exact same cache key
+    for (const k of Object.keys(params).sort()) {
+      const v = params[k];
       if (v !== undefined && v !== null && v !== "") {
         qs.set(k, String(v));
       }
     }
   }
-  const url = qs.toString() ? `${path}?${qs.toString()}` : path;
-  const res = await fetch(url, { cache: "no-store" });
-  if (!res.ok) {
-    const text = await res.text().catch(() => res.statusText);
-    throw new Error(`API error ${res.status}: ${text}`);
+  const q = qs.toString();
+  return q ? `${path}?${q}` : path;
+}
+
+function setCache(key: string, data: unknown, ttlMs: number): void {
+  if (RESPONSE_CACHE.size >= MAX_CACHE_ENTRIES && !RESPONSE_CACHE.has(key)) {
+    const oldestKey = RESPONSE_CACHE.keys().next().value;
+    if (oldestKey) RESPONSE_CACHE.delete(oldestKey);
   }
-  return (await res.json()) as T;
+  RESPONSE_CACHE.set(key, { data, fetchedAt: Date.now(), ttlMs });
+}
+
+export function peekCache<T>(path: string, params?: QueryParams): T | null {
+  const key = buildUrl(path, params);
+  const entry = RESPONSE_CACHE.get(key);
+  return entry ? (entry.data as T) : null;
+}
+
+async function fetchJson<T>(
+  path: string,
+  params?: QueryParams,
+  options?: { ttlMs?: number; force?: boolean }
+): Promise<T> {
+  const url = buildUrl(path, params);
+  const ttlMs = options?.ttlMs ?? DEFAULT_TTL_MS;
+  const now = Date.now();
+
+  if (!options?.force) {
+    const cached = RESPONSE_CACHE.get(url);
+    if (cached && now - cached.fetchedAt < cached.ttlMs) {
+      return cached.data as T;
+    }
+  }
+
+  const existing = INFLIGHT.get(url);
+  if (existing) {
+    return existing as Promise<T>;
+  }
+
+  const promise = fetch(url)
+    .then(async (res) => {
+      if (!res.ok) {
+        const text = await res.text().catch(() => res.statusText);
+        throw new Error(`API error ${res.status}: ${text}`);
+      }
+      const data = (await res.json()) as T;
+      setCache(url, data, ttlMs);
+      return data;
+    })
+    .finally(() => {
+      INFLIGHT.delete(url);
+    });
+
+  INFLIGHT.set(url, promise);
+  return promise;
 }
 
 export const api = {
   getMeta: () => fetchJson<MetaResponse>("/api/meta"),
+  peekMeta: () => peekCache<MetaResponse>("/api/meta"),
 
-  getScoreboard: () => fetchJson<ScoreboardResponse>("/api/scoreboard"),
+  getScoreboard: (force = false) =>
+    fetchJson<ScoreboardResponse>("/api/scoreboard", undefined, {
+      ttlMs: SCOREBOARD_TTL_MS,
+      force,
+    }),
+  peekScoreboard: () => peekCache<ScoreboardResponse>("/api/scoreboard"),
 
   getStandings: (params: { season: string }) =>
     fetchJson<StandingsResponse>("/api/standings", params),
+  peekStandings: (params: { season: string }) =>
+    peekCache<StandingsResponse>("/api/standings", params),
 
   getLeaders: (params: { season: string }) =>
     fetchJson<LeadersResponse>("/api/leaders", params),
+  peekLeaders: (params: { season: string }) =>
+    peekCache<LeadersResponse>("/api/leaders", params),
 
   getPlayers: (params: {
     season: string;
@@ -58,12 +131,33 @@ export const api = {
     limit?: number;
     offset?: number;
   }) => fetchJson<PlayerStatsResponse>("/api/players", params),
+  peekPlayers: (params: {
+    season: string;
+    per_mode?: "per_game" | "totals" | "per_36";
+    team?: string;
+    position?: string;
+    min_gp?: number;
+    min_minutes?: number;
+    search?: string;
+    sort_by?: string;
+    sort_dir?: "asc" | "desc";
+    limit?: number;
+    offset?: number;
+  }) => peekCache<PlayerStatsResponse>("/api/players", params),
 
   getPlayerProfile: (playerId: number | string) =>
-    fetchJson<PlayerProfileResponse>(`/api/players/${encodeURIComponent(String(playerId))}`),
+    fetchJson<PlayerProfileResponse>(
+      `/api/players/${encodeURIComponent(String(playerId))}`
+    ),
+  peekPlayerProfile: (playerId: number | string) =>
+    peekCache<PlayerProfileResponse>(
+      `/api/players/${encodeURIComponent(String(playerId))}`
+    ),
 
   getTeamDetail: (abbr: string, params: { season: string }) =>
     fetchJson<TeamDetailResponse>(`/api/teams/${encodeURIComponent(abbr)}`, params),
+  peekTeamDetail: (abbr: string, params: { season: string }) =>
+    peekCache<TeamDetailResponse>(`/api/teams/${encodeURIComponent(abbr)}`, params),
 
   getGames: (params: {
     season: string;
@@ -71,9 +165,21 @@ export const api = {
     team?: string;
     limit?: number;
   }) => fetchJson<GamesResponse>("/api/games", params),
+  peekGames: (params: {
+    season: string;
+    status?: "all" | "scheduled" | "final";
+    team?: string;
+    limit?: number;
+  }) => peekCache<GamesResponse>("/api/games", params),
 
   getGameDetail: (gameId: string) =>
-    fetchJson<GameDetailResponse>(`/api/games/${encodeURIComponent(gameId)}`),
+    fetchJson<GameDetailResponse>(
+      `/api/games/${encodeURIComponent(gameId)}`,
+      undefined,
+      { ttlMs: GAME_DETAIL_TTL_MS }
+    ),
+  peekGameDetail: (gameId: string) =>
+    peekCache<GameDetailResponse>(`/api/games/${encodeURIComponent(gameId)}`),
 
   getLineups: (params: {
     season: string;
@@ -85,6 +191,16 @@ export const api = {
     sort_dir?: "asc" | "desc";
     limit?: number;
   }) => fetchJson<LineupsResponse>("/api/lineups", params),
+  peekLineups: (params: {
+    season: string;
+    group_size: 2 | 3 | 5;
+    team?: string;
+    min_poss?: number;
+    search?: string;
+    sort_by?: string;
+    sort_dir?: "asc" | "desc";
+    limit?: number;
+  }) => peekCache<LineupsResponse>("/api/lineups", params),
 
   getShots: (params: {
     season: string;
@@ -94,9 +210,60 @@ export const api = {
     period?: number;
     limit?: number;
   }) => fetchJson<ShotChartResponse>("/api/shots", params),
+  peekShots: (params: {
+    season: string;
+    player_id?: number;
+    team?: string;
+    game_id?: string;
+    period?: number;
+    limit?: number;
+  }) => peekCache<ShotChartResponse>("/api/shots", params),
 
   search: (q: string, season: string) =>
     fetchJson<SearchResponse>("/api/search", { q, season }),
+
+  /** Fire-and-forget warm-up for instant tab switches */
+  prefetchRouteData: (href: string, season: string, currentSeason = "2026-27") => {
+    if (href === "/") {
+      void api.getStandings({ season }).catch(() => {});
+      void api.getLeaders({ season }).catch(() => {});
+    } else if (href === "/standings") {
+      void api.getStandings({ season }).catch(() => {});
+    } else if (href === "/stats") {
+      void api
+        .getPlayers({
+          season,
+          per_mode: "per_game",
+          min_gp: 10,
+          sort_by: "ppg",
+          sort_dir: "desc",
+          limit: 120,
+        })
+        .catch(() => {});
+    } else if (href === "/games") {
+      void api
+        .getGames({
+          season,
+          status: season === currentSeason ? "all" : "final",
+          limit: 80,
+        })
+        .catch(() => {});
+    } else if (href === "/lineups") {
+      void api
+        .getLineups({
+          season,
+          group_size: 5,
+          min_poss: season === "2026-27" ? 60 : 150,
+          sort_by: "net_rating",
+          sort_dir: "desc",
+          limit: 120,
+        })
+        .catch(() => {});
+    } else if (href === "/shots") {
+      void api.getShots({ season, limit: 2500 }).catch(() => {});
+      void api.getPlayers({ season, limit: 300 }).catch(() => {});
+    }
+  },
 };
 
 export function fmtSigned(val: number, digits = 1): string {

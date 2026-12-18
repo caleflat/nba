@@ -15,9 +15,19 @@ export default function LineupsPage() {
   const [minPoss, setMinPoss] = useState(season === "2026-27" ? 60 : 150);
   const [sortBy, setSortBy] = useState("net_rating");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
-  const [lineups, setLineups] = useState<Lineup[]>([]);
-  const [totalCount, setTotalCount] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const initialLineups = api.peekLineups({
+    season,
+    group_size: groupSize,
+    team: team || undefined,
+    min_poss: minPoss,
+    search: search || undefined,
+    sort_by: sortBy,
+    sort_dir: sortDir,
+    limit: 120,
+  });
+  const [lineups, setLineups] = useState<Lineup[]>(() => initialLineups?.lineups ?? []);
+  const [totalCount, setTotalCount] = useState(() => initialLineups?.total_count ?? 0);
+  const [loading, setLoading] = useState(() => !initialLineups);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -26,19 +36,27 @@ export default function LineupsPage() {
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
+    const params = {
+      season,
+      group_size: groupSize,
+      team: team || undefined,
+      min_poss: minPoss,
+      search: search || undefined,
+      sort_by: sortBy,
+      sort_dir: sortDir,
+      limit: 120,
+    };
+    const cached = api.peekLineups(params);
+    if (cached) {
+      setLineups(cached.lineups);
+      setTotalCount(cached.total_count);
+      setLoading(false);
+    } else if (lineups.length === 0) {
+      setLoading(true);
+    }
     setError(null);
     api
-      .getLineups({
-        season,
-        group_size: groupSize,
-        team: team || undefined,
-        min_poss: minPoss,
-        search: search || undefined,
-        sort_by: sortBy,
-        sort_dir: sortDir,
-        limit: 120,
-      })
+      .getLineups(params)
       .then((res) => {
         if (!cancelled) {
           setLineups(res.lineups);
@@ -54,6 +72,7 @@ export default function LineupsPage() {
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [season, groupSize, team, minPoss, search, sortBy, sortDir]);
 
   const toggleSort = (col: string) => {
