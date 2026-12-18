@@ -105,6 +105,36 @@ function ConferenceTable({ title, rows }: { title: string; rows: StandingRow[] }
   );
 }
 
+interface RankedTeam extends StandingRow {
+  offRank: number;
+  defRank: number;
+  netRank: number;
+}
+
+type EffSortKey = "net_rtg" | "off_rtg" | "def_rtg" | "win_pct";
+
+function computeRanks(
+  items: StandingRow[],
+  getVal: (item: StandingRow) => number,
+  desc: boolean
+): Map<number, number> {
+  const sorted = [...items].sort((a, b) =>
+    desc ? getVal(b) - getVal(a) : getVal(a) - getVal(b)
+  );
+  const ranks = new Map<number, number>();
+  let prevVal: number | null = null;
+  let currentRank = 1;
+  sorted.forEach((item, idx) => {
+    const val = getVal(item);
+    if (prevVal === null || val !== prevVal) {
+      currentRank = idx + 1;
+      prevVal = val;
+    }
+    ranks.set(item.team_id, currentRank);
+  });
+  return ranks;
+}
+
 export default function StandingsPage() {
   const router = useRouter();
   const { season } = useAppContext();
@@ -112,7 +142,8 @@ export default function StandingsPage() {
     api.peekStandings({ season })
   );
   const [view, setView] = useState<"standings" | "efficiency">("standings");
-  const [hovered, setHovered] = useState<StandingRow | null>(null);
+  const [hoveredId, setHoveredId] = useState<number | null>(null);
+  const [effSort, setEffSort] = useState<EffSortKey>("net_rtg");
   const [loading, setLoading] = useState(() => !api.peekStandings({ season }));
   const [error, setError] = useState<string | null>(null);
 
@@ -142,7 +173,35 @@ export default function StandingsPage() {
     };
   }, [season]);
 
-  const allTeams = useMemo(() => (data ? [...data.east, ...data.west] : []), [data]);
+  const rankedTeams = useMemo<RankedTeam[]>(() => {
+    if (!data) return [];
+    const combined = [...data.east, ...data.west];
+    const offRanks = computeRanks(combined, (t) => t.off_rtg, true);
+    const defRanks = computeRanks(combined, (t) => t.def_rtg, false);
+    const netRanks = computeRanks(combined, (t) => t.net_rtg, true);
+    return combined.map((t) => ({
+      ...t,
+      offRank: offRanks.get(t.team_id) ?? 0,
+      defRank: defRanks.get(t.team_id) ?? 0,
+      netRank: netRanks.get(t.team_id) ?? 0,
+    }));
+  }, [data]);
+
+  const hovered = useMemo(
+    () => (hoveredId !== null ? rankedTeams.find((t) => t.team_id === hoveredId) ?? null : null),
+    [hoveredId, rankedTeams]
+  );
+
+  const sortedEfficiency = useMemo(() => {
+    const list = [...rankedTeams];
+    list.sort((a, b) => {
+      if (effSort === "def_rtg") return a.def_rtg - b.def_rtg;
+      if (effSort === "off_rtg") return b.off_rtg - a.off_rtg;
+      if (effSort === "win_pct") return b.win_pct - a.win_pct || b.net_rtg - a.net_rtg;
+      return b.net_rtg - a.net_rtg;
+    });
+    return list;
+  }, [rankedTeams, effSort]);
 
   const scatter = useMemo(() => {
     const w = 800;
@@ -150,8 +209,8 @@ export default function StandingsPage() {
     const pad = { top: 28, right: 32, bottom: 44, left: 54 };
     const avgOff = data?.league_avg_off ?? 114;
     const avgDef = data?.league_avg_def ?? 114;
-    const offs = allTeams.map((t) => t.off_rtg);
-    const defs = allTeams.map((t) => t.def_rtg);
+    const offs = rankedTeams.map((t) => t.off_rtg);
+    const defs = rankedTeams.map((t) => t.def_rtg);
     const minOff = Math.floor(Math.min(avgOff - 7, ...(offs.length ? offs : [106])) - 1);
     const maxOff = Math.ceil(Math.max(avgOff + 7, ...(offs.length ? offs : [122])) + 1);
     const minDef = Math.floor(Math.min(avgDef - 7, ...(defs.length ? defs : [106])) - 1);
@@ -161,7 +220,113 @@ export default function StandingsPage() {
     const yScale = (v: number) =>
       pad.top + ((v - minDef) / Math.max(1, maxDef - minDef)) * (h - pad.top - pad.bottom);
     return { w, h, pad, avgOff, avgDef, minOff, maxOff, minDef, maxDef, xScale, yScale };
-  }, [allTeams, data]);
+  }, [rankedTeams, data]);
+
+  const renderRankHalf = (rows: RankedTeam[], startIdx: number) => (
+    <div className="overflow-x-auto">
+      <table className="w-full border-collapse text-left text-[12px]">
+        <thead>
+          <tr className="border-b border-[var(--border-subtle)] text-[10px] font-bold uppercase text-[var(--text-muted)]">
+            <th className="px-2.5 py-1.5 w-7">#</th>
+            <th className="px-2 py-1.5">Team</th>
+            <th
+              onClick={() => setEffSort("win_pct")}
+              className={`px-2 py-1.5 text-right cursor-pointer hover:text-[var(--text-primary)] ${
+                effSort === "win_pct" ? "text-[var(--text-primary)] underline" : ""
+              }`}
+            >
+              W-L
+            </th>
+            <th
+              onClick={() => setEffSort("off_rtg")}
+              className={`px-2 py-1.5 text-right cursor-pointer hover:text-[var(--text-primary)] ${
+                effSort === "off_rtg" ? "text-[var(--text-primary)] underline" : ""
+              }`}
+            >
+              ORtg (Rk)
+            </th>
+            <th
+              onClick={() => setEffSort("def_rtg")}
+              className={`px-2 py-1.5 text-right cursor-pointer hover:text-[var(--text-primary)] ${
+                effSort === "def_rtg" ? "text-[var(--text-primary)] underline" : ""
+              }`}
+            >
+              DRtg (Rk)
+            </th>
+            <th
+              onClick={() => setEffSort("net_rtg")}
+              className={`px-2.5 py-1.5 text-right cursor-pointer hover:text-[var(--text-primary)] ${
+                effSort === "net_rtg" ? "text-[var(--text-primary)] underline" : ""
+              }`}
+            >
+              Net (Rk)
+            </th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-[var(--border-subtle)]/60 num">
+          {rows.map((t, idx) => {
+            const isHov = hoveredId === t.team_id;
+            return (
+              <tr
+                key={t.team_id}
+                onMouseEnter={() => setHoveredId(t.team_id)}
+                onMouseLeave={() => setHoveredId(null)}
+                onClick={() => router.push(`/teams/${t.abbr}`)}
+                className={`cursor-pointer ${
+                  isHov
+                    ? "bg-[var(--accent)]/12"
+                    : "even:bg-[var(--bg-zebra)] hover:bg-[var(--bg-subtle)]/70"
+                }`}
+              >
+                <td className="px-2.5 py-1 text-[11px] text-[var(--text-muted)]">
+                  {startIdx + idx + 1}
+                </td>
+                <td className="px-2 py-1 whitespace-nowrap">
+                  <Link
+                    href={`/teams/${t.abbr}`}
+                    className="inline-flex items-center gap-1.5 font-semibold text-[var(--accent)] hover:underline"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <TeamLogo abbr={t.abbr} name={t.name} color={t.primary_color} size={16} />
+                    <span>{t.name}</span>
+                  </Link>
+                </td>
+                <td className="px-2 py-1 text-right text-[var(--text-secondary)]">
+                  {t.wins}-{t.losses}
+                </td>
+                <td className="px-2 py-1 text-right whitespace-nowrap">
+                  <span className={effSort === "off_rtg" ? "font-bold" : ""}>
+                    {t.off_rtg.toFixed(1)}
+                  </span>
+                  <span className="ml-1 text-[10px] text-[var(--text-muted)]">#{t.offRank}</span>
+                </td>
+                <td className="px-2 py-1 text-right whitespace-nowrap">
+                  <span className={effSort === "def_rtg" ? "font-bold" : ""}>
+                    {t.def_rtg.toFixed(1)}
+                  </span>
+                  <span className="ml-1 text-[10px] text-[var(--text-muted)]">#{t.defRank}</span>
+                </td>
+                <td className="px-2.5 py-1 text-right whitespace-nowrap">
+                  <span
+                    className={`font-semibold ${
+                      t.net_rtg > 0
+                        ? "text-emerald-700 dark:text-emerald-400"
+                        : t.net_rtg < 0
+                          ? "text-rose-700 dark:text-rose-400"
+                          : ""
+                    }`}
+                  >
+                    {fmtSigned(t.net_rtg)}
+                  </span>
+                  <span className="ml-1 text-[10px] text-[var(--text-muted)]">#{t.netRank}</span>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
 
   return (
     <div className="space-y-4">
@@ -202,133 +367,279 @@ export default function StandingsPage() {
           <ConferenceTable title="Western Conference" rows={data.west} />
         </div>
       ) : (
-        <div className="border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-3 text-xs">
-            <span className="font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-              Offensive Rating vs. Defensive Rating ({season})
-            </span>
-            {hovered ? (
-              <span className="num font-semibold">
-                {hovered.name} ({hovered.wins}-{hovered.losses}) · ORtg {hovered.off_rtg.toFixed(1)} ·
-                DRtg {hovered.def_rtg.toFixed(1)} · Net {fmtSigned(hovered.net_rtg)}
+        <div className="space-y-4">
+          <div className="border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3 text-xs">
+              <span className="font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+                Offensive Rating vs. Defensive Rating ({season})
               </span>
-            ) : (
-              <span className="text-[var(--text-muted)]">Hover or click any team</span>
-            )}
-          </div>
+              {hovered ? (
+                <span className="num font-semibold">
+                  {hovered.name} ({hovered.wins}-{hovered.losses}) · ORtg {hovered.off_rtg.toFixed(1)}{" "}
+                  <span className="text-[var(--text-muted)]">(#{hovered.offRank})</span> · DRtg{" "}
+                  {hovered.def_rtg.toFixed(1)}{" "}
+                  <span className="text-[var(--text-muted)]">(#{hovered.defRank})</span> · Net{" "}
+                  {fmtSigned(hovered.net_rtg)}{" "}
+                  <span className="text-[var(--text-muted)]">(#{hovered.netRank})</span>
+                </span>
+              ) : (
+                <span className="text-[var(--text-muted)]">
+                  Hover a dot or row below to inspect league ranks · Click to open team page
+                </span>
+              )}
+            </div>
 
-          <div className="w-full overflow-x-auto">
-            <svg viewBox={`0 0 ${scatter.w} ${scatter.h}`} className="w-full h-auto max-h-[440px] select-none">
-              {[0, 0.25, 0.5, 0.75, 1].map((f) => {
-                const xv = scatter.minOff + f * (scatter.maxOff - scatter.minOff);
-                const yv = scatter.minDef + f * (scatter.maxDef - scatter.minDef);
-                return (
-                  <g key={f}>
+            <div className="w-full overflow-x-auto">
+              <svg
+                viewBox={`0 0 ${scatter.w} ${scatter.h}`}
+                className="w-full h-auto max-h-[440px] select-none"
+              >
+                {[0, 0.25, 0.5, 0.75, 1].map((f) => {
+                  const xv = scatter.minOff + f * (scatter.maxOff - scatter.minOff);
+                  const yv = scatter.minDef + f * (scatter.maxDef - scatter.minDef);
+                  return (
+                    <g key={f}>
+                      <line
+                        x1={scatter.xScale(xv)}
+                        y1={scatter.pad.top}
+                        x2={scatter.xScale(xv)}
+                        y2={scatter.h - scatter.pad.bottom}
+                        stroke="currentColor"
+                        className="text-[var(--border-subtle)]"
+                      />
+                      <line
+                        x1={scatter.pad.left}
+                        y1={scatter.yScale(yv)}
+                        x2={scatter.w - scatter.pad.right}
+                        y2={scatter.yScale(yv)}
+                        stroke="currentColor"
+                        className="text-[var(--border-subtle)]"
+                      />
+                      <text
+                        x={scatter.xScale(xv)}
+                        y={scatter.h - scatter.pad.bottom + 16}
+                        textAnchor="middle"
+                        className="fill-[var(--text-muted)] text-[10px] num"
+                      >
+                        {xv.toFixed(0)}
+                      </text>
+                      <text
+                        x={scatter.pad.left - 10}
+                        y={scatter.yScale(yv) + 3}
+                        textAnchor="end"
+                        className="fill-[var(--text-muted)] text-[10px] num"
+                      >
+                        {yv.toFixed(0)}
+                      </text>
+                    </g>
+                  );
+                })}
+
+                <line
+                  x1={scatter.xScale(scatter.avgOff)}
+                  y1={scatter.pad.top}
+                  x2={scatter.xScale(scatter.avgOff)}
+                  y2={scatter.h - scatter.pad.bottom}
+                  stroke="currentColor"
+                  strokeDasharray="3 3"
+                  className="text-[var(--text-muted)]"
+                />
+                <line
+                  x1={scatter.pad.left}
+                  y1={scatter.yScale(scatter.avgDef)}
+                  x2={scatter.w - scatter.pad.right}
+                  y2={scatter.yScale(scatter.avgDef)}
+                  stroke="currentColor"
+                  strokeDasharray="3 3"
+                  className="text-[var(--text-muted)]"
+                />
+
+                <text
+                  x={scatter.w - scatter.pad.right - 6}
+                  y={scatter.pad.top + 13}
+                  textAnchor="end"
+                  className="fill-[var(--text-muted)] text-[9px] uppercase tracking-wider opacity-70"
+                >
+                  Good Off · Good Def
+                </text>
+                <text
+                  x={scatter.pad.left + 6}
+                  y={scatter.pad.top + 13}
+                  textAnchor="start"
+                  className="fill-[var(--text-muted)] text-[9px] uppercase tracking-wider opacity-70"
+                >
+                  Poor Off · Good Def
+                </text>
+                <text
+                  x={scatter.w - scatter.pad.right - 6}
+                  y={scatter.h - scatter.pad.bottom - 6}
+                  textAnchor="end"
+                  className="fill-[var(--text-muted)] text-[9px] uppercase tracking-wider opacity-70"
+                >
+                  Good Off · Poor Def
+                </text>
+                <text
+                  x={scatter.pad.left + 6}
+                  y={scatter.h - scatter.pad.bottom - 6}
+                  textAnchor="start"
+                  className="fill-[var(--text-muted)] text-[9px] uppercase tracking-wider opacity-70"
+                >
+                  Poor Off · Poor Def
+                </text>
+
+                <text
+                  x={(scatter.pad.left + scatter.w - scatter.pad.right) / 2}
+                  y={scatter.h - 6}
+                  textAnchor="middle"
+                  className="fill-[var(--text-secondary)] text-[11px] font-medium"
+                >
+                  Offensive Rating (pts / 100 poss →)
+                </text>
+                <text
+                  x={14}
+                  y={(scatter.pad.top + scatter.h - scatter.pad.bottom) / 2}
+                  textAnchor="middle"
+                  transform={`rotate(-90 14 ${(scatter.pad.top + scatter.h - scatter.pad.bottom) / 2})`}
+                  className="fill-[var(--text-secondary)] text-[11px] font-medium"
+                >
+                  Defensive Rating (↑ Better)
+                </text>
+
+                {hovered && (
+                  <g className="pointer-events-none">
                     <line
-                      x1={scatter.xScale(xv)}
+                      x1={scatter.xScale(hovered.off_rtg)}
                       y1={scatter.pad.top}
-                      x2={scatter.xScale(xv)}
+                      x2={scatter.xScale(hovered.off_rtg)}
                       y2={scatter.h - scatter.pad.bottom}
                       stroke="currentColor"
-                      className="text-[var(--border-subtle)]"
+                      strokeDasharray="2 2"
+                      className="text-[var(--text-primary)] opacity-45"
                     />
                     <line
                       x1={scatter.pad.left}
-                      y1={scatter.yScale(yv)}
+                      y1={scatter.yScale(hovered.def_rtg)}
                       x2={scatter.w - scatter.pad.right}
-                      y2={scatter.yScale(yv)}
+                      y2={scatter.yScale(hovered.def_rtg)}
                       stroke="currentColor"
-                      className="text-[var(--border-subtle)]"
+                      strokeDasharray="2 2"
+                      className="text-[var(--text-primary)] opacity-45"
                     />
-                    <text
-                      x={scatter.xScale(xv)}
-                      y={scatter.h - scatter.pad.bottom + 16}
-                      textAnchor="middle"
-                      className="fill-[var(--text-muted)] text-[10px] num"
-                    >
-                      {xv.toFixed(0)}
-                    </text>
-                    <text
-                      x={scatter.pad.left - 10}
-                      y={scatter.yScale(yv) + 3}
-                      textAnchor="end"
-                      className="fill-[var(--text-muted)] text-[10px] num"
-                    >
-                      {yv.toFixed(0)}
-                    </text>
                   </g>
-                );
-              })}
+                )}
 
-              <line
-                x1={scatter.xScale(scatter.avgOff)}
-                y1={scatter.pad.top}
-                x2={scatter.xScale(scatter.avgOff)}
-                y2={scatter.h - scatter.pad.bottom}
-                stroke="currentColor"
-                strokeDasharray="3 3"
-                className="text-[var(--text-muted)]"
-              />
-              <line
-                x1={scatter.pad.left}
-                y1={scatter.yScale(scatter.avgDef)}
-                x2={scatter.w - scatter.pad.right}
-                y2={scatter.yScale(scatter.avgDef)}
-                stroke="currentColor"
-                strokeDasharray="3 3"
-                className="text-[var(--text-muted)]"
-              />
+                {rankedTeams
+                  .filter((t) => t.team_id !== hoveredId)
+                  .map((t) => {
+                    const cx = scatter.xScale(t.off_rtg);
+                    const cy = scatter.yScale(t.def_rtg);
+                    return (
+                      <g
+                        key={t.team_id}
+                        onMouseEnter={() => setHoveredId(t.team_id)}
+                        onMouseLeave={() => setHoveredId(null)}
+                        onClick={() => router.push(`/teams/${t.abbr}`)}
+                        className={`cursor-pointer transition-opacity ${
+                          hoveredId !== null ? "opacity-35" : "opacity-100"
+                        }`}
+                      >
+                        <circle
+                          cx={cx}
+                          cy={cy}
+                          r={6.5}
+                          fill={t.primary_color}
+                          stroke="var(--bg-surface)"
+                          strokeWidth={1.5}
+                        />
+                        <text
+                          x={cx}
+                          y={cy - 9}
+                          textAnchor="middle"
+                          className="fill-[var(--text-primary)] text-[9.5px] font-bold"
+                        >
+                          {t.abbr}
+                        </text>
+                      </g>
+                    );
+                  })}
 
-              <text
-                x={(scatter.pad.left + scatter.w - scatter.pad.right) / 2}
-                y={scatter.h - 6}
-                textAnchor="middle"
-                className="fill-[var(--text-secondary)] text-[11px] font-medium"
-              >
-                Offensive Rating (pts / 100 poss →)
-              </text>
-              <text
-                x={14}
-                y={(scatter.pad.top + scatter.h - scatter.pad.bottom) / 2}
-                textAnchor="middle"
-                transform={`rotate(-90 14 ${(scatter.pad.top + scatter.h - scatter.pad.bottom) / 2})`}
-                className="fill-[var(--text-secondary)] text-[11px] font-medium"
-              >
-                Defensive Rating (↑ Better)
-              </text>
-
-              {allTeams.map((t) => {
-                const cx = scatter.xScale(t.off_rtg);
-                const cy = scatter.yScale(t.def_rtg);
-                const isHov = hovered?.team_id === t.team_id;
-                return (
-                  <g
-                    key={t.team_id}
-                    onMouseEnter={() => setHovered(t)}
-                    onMouseLeave={() => setHovered(null)}
-                    onClick={() => router.push(`/teams/${t.abbr}`)}
-                    className="cursor-pointer"
-                  >
-                    <circle
-                      cx={cx}
-                      cy={cy}
-                      r={isHov ? 10 : 7}
-                      fill={t.primary_color}
-                      stroke="var(--bg-surface)"
-                      strokeWidth={1.5}
-                    />
-                    <text
-                      x={cx}
-                      y={cy - 10}
-                      textAnchor="middle"
-                      className="fill-[var(--text-primary)] text-[9.5px] font-bold"
+                {hovered && (() => {
+                  const cx = scatter.xScale(hovered.off_rtg);
+                  const cy = scatter.yScale(hovered.def_rtg);
+                  const boxW = 216;
+                  const boxH = 38;
+                  const flipX = cx + boxW + 18 > scatter.w - scatter.pad.right;
+                  const flipY = cy - boxH / 2 < scatter.pad.top + 4;
+                  const bx = Math.max(
+                    scatter.pad.left + 4,
+                    Math.min(
+                      flipX ? cx - boxW - 14 : cx + 14,
+                      scatter.w - scatter.pad.right - boxW - 4
+                    )
+                  );
+                  const by = flipY ? cy + 12 : Math.min(cy - boxH / 2, scatter.h - scatter.pad.bottom - boxH - 4);
+                  return (
+                    <g
+                      onMouseEnter={() => setHoveredId(hovered.team_id)}
+                      onMouseLeave={() => setHoveredId(null)}
+                      onClick={() => router.push(`/teams/${hovered.abbr}`)}
+                      className="cursor-pointer"
                     >
-                      {t.abbr}
-                    </text>
-                  </g>
-                );
-              })}
-            </svg>
+                      <circle
+                        cx={cx}
+                        cy={cy}
+                        r={10}
+                        fill={hovered.primary_color}
+                        stroke="var(--text-primary)"
+                        strokeWidth={2}
+                      />
+                      <g className="pointer-events-none">
+                        <rect
+                          x={bx}
+                          y={by}
+                          width={boxW}
+                          height={boxH}
+                          fill="var(--bg-surface)"
+                          stroke="var(--border-strong)"
+                          strokeWidth={1}
+                        />
+                        <text
+                          x={bx + 8}
+                          y={by + 15}
+                          className="fill-[var(--text-primary)] text-[10.5px] font-bold num"
+                        >
+                          {hovered.abbr} ({hovered.wins}-{hovered.losses}) · Net #{hovered.netRank} (
+                          {fmtSigned(hovered.net_rtg)})
+                        </text>
+                        <text
+                          x={bx + 8}
+                          y={by + 30}
+                          className="fill-[var(--text-secondary)] text-[10px] num"
+                        >
+                          ORtg #{hovered.offRank} ({hovered.off_rtg.toFixed(1)}) · DRtg #
+                          {hovered.defRank} ({hovered.def_rtg.toFixed(1)})
+                        </text>
+                      </g>
+                    </g>
+                  );
+                })()}
+              </svg>
+            </div>
+          </div>
+
+          <div className="border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+            <div className="px-3 py-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-xs font-bold uppercase tracking-wider">
+                League Efficiency Rankings ({season})
+              </h2>
+              <span className="text-[10px] text-[var(--text-muted)]">
+                Click ORtg, DRtg, Net, or W-L to sort · League Avg: {scatter.avgOff.toFixed(1)}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 lg:grid-cols-2 lg:divide-x divide-[var(--border-subtle)]">
+              {renderRankHalf(sortedEfficiency.slice(0, 15), 0)}
+              {renderRankHalf(sortedEfficiency.slice(15), 15)}
+            </div>
           </div>
         </div>
       )}
