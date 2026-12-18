@@ -30,7 +30,6 @@ from scipy.stats import percentileofscore
 
 from nba_core.models.base import PlayerImpactModel
 from nba_core.models.rapm_v2 import (
-    SEASON_DECAY,
     _build_split_rapm_matrices,
     _extract_box_feature_vector,
     _fit_weighted_ridge,
@@ -38,9 +37,12 @@ from nba_core.models.rapm_v2 import (
     _season_start_year,
 )
 
+# 5-season rolling exponential decay (~1.5-season half-life, matching DARKO/multi-year RAPM)
+FIVE_SEASON_DECAY = {0: 1.00, 1: 0.65, 2: 0.42, 3: 0.27, 4: 0.17}
+MAX_SEASON_LAG = 4
+
 # Canonical NBA efficiency-volume tradeoff slope: ~0.40% TS per +1% USG above 20%
 USG_TS_TRADEOFF_SLOPE = 0.0040
-TOUGH_ACTION_KEYWORDS = ("pullup", "step back", "fadeaway", "turnaround", "floating", "driving")
 
 
 def _load_shot_making_metrics(
@@ -179,19 +181,22 @@ def _structural_bpm_prior(
 
     off_struct = usage_adj_scoring + volume_creation + smoe_term + role_adj + big_playmaking
 
-    # Defensive structural prior (position-adjusted stocks, DREB, discipline, starter load)
-    # Dampen center blocks slightly while rewarding wing/guard rim deterrence & perimeter disruption
-    blk_weight = 0.42 if is_c >= 0.8 else (0.58 if is_c >= 0.4 else 0.72)
-    stl_weight = 0.66 if is_g >= 0.5 else 0.78
-    dreb_weight = 0.09 if is_c >= 0.8 else 0.16
+    # Defensive structural prior (position-adjusted stocks with diminishing returns on extreme
+    # steal rates so high-steal guards don't outpace elite rim protectors like Gobert/Wemby/Chet)
+    blk_weight = 0.44 if is_c >= 0.8 else (0.52 if is_c >= 0.4 else 0.58)
+    stl_weight = 0.36 if is_g >= 0.5 else 0.44
+    dreb_weight = 0.10 if is_c >= 0.8 else 0.14
+    # Sublinear compression on steals above 1.8/100 prevents linear extrapolation on steal outliers
+    stl_eff = stl100 if stl100 <= 1.8 else 1.8 + 0.55 * float(np.sqrt(max(0.0, stl100 - 1.8)))
+    blk_eff = blk100 if blk100 <= 3.0 else 3.0 + 0.65 * float(np.sqrt(max(0.0, blk100 - 3.0)))
 
     def_struct = (
-        stl_weight * (stl100 - 1.5)
-        + blk_weight * (blk100 - (1.8 if is_c >= 0.8 else 0.7))
+        stl_weight * (stl_eff - 1.5)
+        + blk_weight * (blk_eff - (1.8 if is_c >= 0.8 else 0.7))
         + dreb_weight * (dreb100 - (11.0 if is_c >= 0.8 else 6.0))
-        - 0.14 * (pf100 - 3.8)
+        - 0.13 * (pf100 - 3.8)
         + 0.045 * (min(36.0, mpg) - 24.0)
-        + 0.30 * is_c  # Baseline rim-protection positional value
+        + 0.45 * is_c  # Baseline rim-protection positional value
     )
 
     return float(off_struct), float(def_struct)
@@ -209,7 +214,7 @@ class HybridRAPMv3Model(PlayerImpactModel):
             for r in conn.execute(
                 "SELECT DISTINCT season FROM fact_player_season_stats ORDER BY season"
             ).fetchall()
-            if 0 <= (target_year - _season_start_year(str(r[0]))) <= 2
+            if 0 <= (target_year - _season_start_year(str(r[0]))) <= MAX_SEASON_LAG
         ]
         if season not in valid_seasons:
             return 0
@@ -293,12 +298,18 @@ class HybridRAPMv3Model(PlayerImpactModel):
         struct_def_map: dict[int, float] = {}
 
         for pid, lag_map in per_player_seasons.items():
-            # Adaptive injury-aware decay:
-            # If lag=1 had < 1000 min (injury season like Tatum's 16 GP in 2025-26),
-            # boost lag=2 retention so healthy peak season isn't erased!
+            # Adaptive injury-aware 5-season decay:
+            # If lag=1 had < 1000 min (injury season like Tatum/Embiid), retain higher weight
+            # on lag=2 and lag=3 so established healthy All-NBA baselines aren't erased.
             lag1_mins = lag_map[1]["minutes"] if 1 in lag_map else 0.0
-            lag2_decay = 0.52 if (1 in lag_map and lag1_mins < 1000.0) else SEASON_DECAY[2]
-            eff_decay = {0: 1.0, 1: SEASON_DECAY[1], 2: lag2_decay}
+            injured_lag1 = 1 in lag_map and lag1_mins < 1000.0
+            eff_decay = {
+                0: FIVE_SEASON_DECAY[0],
+                1: FIVE_SEASON_DECAY[1],
+                2: 0.56 if injured_lag1 else FIVE_SEASON_DECAY[2],
+                3: 0.38 if injured_lag1 else FIVE_SEASON_DECAY[3],
+                4: 0.22 if injured_lag1 else FIVE_SEASON_DECAY[4],
+            }
 
             ma = {
                 "player_id": pid,
@@ -349,11 +360,12 @@ class HybridRAPMv3Model(PlayerImpactModel):
             multi_agg[pid] = ma
 
             # Shrink very low-minute career/window players gently toward replacement level
-            sample_shrink = ma["minutes"] / (ma["minutes"] + 220.0)
-            struct_off_map[pid] = (s_off_num / max(1.0, s_den)) * sample_shrink - 1.1 * (1.0 - sample_shrink)
-            struct_def_map[pid] = (s_def_num / max(1.0, s_den)) * sample_shrink - 0.5 * (1.0 - sample_shrink)
+            sample_shrink = ma["minutes"] / (ma["minutes"] + 260.0)
+            struct_off_map[pid] = (s_off_num / max(1.0, s_den)) * sample_shrink - 0.85 * (1.0 - sample_shrink)
+            struct_def_map[pid] = (s_def_num / max(1.0, s_den)) * sample_shrink - 0.40 * (1.0 - sample_shrink)
 
-        # Center & calibrate structural BPM spread to standard NBA O/D prior scale
+        # Calibrate structural prior spread so final (Prior + Bayesian RAPM) lands at NBA impact scale
+        # (rotation total std ~ 1.75 pts/100, matching DARKO/EPM tail calibration)
         cur_pids_list = list(cur_season_rows.keys())
         cur_mins_arr = np.array([cur_season_rows[pid]["minutes"] for pid in cur_pids_list])
         so_cur = np.array([struct_off_map[pid] for pid in cur_pids_list])
@@ -362,14 +374,13 @@ class HybridRAPMv3Model(PlayerImpactModel):
         sd_mean = float(np.average(sd_cur, weights=cur_mins_arr))
         so_std = max(0.5, float(np.sqrt(np.average((so_cur - so_mean) ** 2, weights=cur_mins_arr))))
         sd_std = max(0.35, float(np.sqrt(np.average((sd_cur - sd_mean) ** 2, weights=cur_mins_arr))))
-        # Empirical NBA box-prior spreads: O-prior std ~ 1.65, D-prior std ~ 1.00 pts/100
-        so_scale = 1.65 / so_std
-        sd_scale = 1.00 / sd_std
+        so_scale = 1.28 / so_std
+        sd_scale = 0.78 / sd_std
         for pid in struct_off_map:
             struct_off_map[pid] = (struct_off_map[pid] - so_mean) * so_scale
             struct_def_map[pid] = (struct_def_map[pid] - sd_mean) * sd_scale
 
-        # 2. Load 5-on-5 stints and fit uninformed split O/D RAPM + modern 3-season Learned SPM
+        # 2. Load 5-on-5 stints across the 5-season rolling window
         stint_rows = conn.execute(
             f"""
             SELECT season, home_player_ids, away_player_ids, possessions, home_pts, away_pts
@@ -380,7 +391,10 @@ class HybridRAPMv3Model(PlayerImpactModel):
         ).fetchall()
 
         players_rapm, _p_idx, x_unw, y_raw, sqrt_w, eff_poss = _build_split_rapm_matrices(
-            stint_rows, target_year
+            stint_rows,
+            target_year,
+            max_lag=MAX_SEASON_LAG,
+            season_decay=FIVE_SEASON_DECAY,
         )
         has_rich_stints = len(players_rapm) >= 40 and x_unw.shape[0] >= 200
 
@@ -444,19 +458,19 @@ class HybridRAPMv3Model(PlayerImpactModel):
                 ld_mean = float(np.average(ld_arr, weights=cur_mins_arr))
                 lo_std = max(0.35, float(np.sqrt(np.average((lo_arr - lo_mean) ** 2, weights=cur_mins_arr))))
                 ld_std = max(0.25, float(np.sqrt(np.average((ld_arr - ld_mean) ** 2, weights=cur_mins_arr))))
-                lo_scale = 1.65 / lo_std
-                ld_scale = 1.00 / ld_std
+                lo_scale = 1.28 / lo_std
+                ld_scale = 0.78 / ld_std
 
-                # Blend 40% Historical Structural BPM (Usage-Efficiency & SMOE) + 60% 3-Year Learned SPM
+                # Blend 40% Structural BPM (Usage-Efficiency & SMOE) + 60% 5-Season Learned SPM
                 for pid in all_pids:
                     l_o = (spm_o_raw[pid] - lo_mean) * lo_scale
                     l_d = (spm_d_raw[pid] - ld_mean) * ld_scale
-                    s_o = struct_off_map.get(pid, -1.0)
-                    s_d = struct_def_map.get(pid, -0.5)
-                    hybrid_off_prior[pid] = 0.42 * s_o + 0.58 * l_o
+                    s_o = struct_off_map.get(pid, -0.8)
+                    s_d = struct_def_map.get(pid, -0.4)
+                    hybrid_off_prior[pid] = 0.40 * s_o + 0.60 * l_o
                     hybrid_def_prior[pid] = 0.35 * s_d + 0.65 * l_d
 
-            # Stage 3: Exact Empirical-Bayes Prior-Anchored Split O/D RAPM
+            # Stage 3: Exact Empirical-Bayes Prior-Anchored Split O/D RAPM over 5 seasons
             beta_prior = np.zeros(2 * n_p + 2, dtype=float)
             for i, pid in enumerate(players_rapm):
                 beta_prior[i] = hybrid_off_prior.get(pid, 0.0)
@@ -467,8 +481,9 @@ class HybridRAPMv3Model(PlayerImpactModel):
             y_resid = y_raw - (x_unw @ beta_prior)
             yw_resid = sqrt_w * y_resid
 
-            lam_off = 6500.0
-            lam_def = 10500.0
+            # Scale empirical-Bayes ridge penalties for 5-season cumulative weighted possessions
+            lam_off = 11000.0
+            lam_def = 14500.0
             def_scale = float(np.sqrt(lam_off / lam_def))
             col_scales = np.ones(2 * n_p + 2, dtype=float)
             col_scales[n_p : 2 * n_p] = def_scale

@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     raw_dir: Path = Path("/tmp/courtmetric_cache")
     processed_dir: Path = REPO_ROOT / "data" / "processed"
 
-    default_seasons: list[str] = ["2024-25", "2025-26", "2026-27"]
+    default_seasons: list[str] = ["2022-23", "2023-24", "2024-25", "2025-26", "2026-27"]
     current_season: str = "2026-27"
     prior_season: str = "2025-26"
     default_model_version: str = "rapm_v3"

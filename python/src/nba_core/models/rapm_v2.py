@@ -40,6 +40,9 @@ def _season_start_year(season: str) -> int:
 def _build_split_rapm_matrices(
     stints: list[tuple],
     target_year: int,
+    *,
+    max_lag: int = 2,
+    season_decay: dict[int, float] | None = None,
 ) -> tuple[list[int], dict[int, int], sparse.csr_matrix, np.ndarray, np.ndarray, dict[int, float]]:
     """Construct split Offensive/Defensive RAPM sparse matrix and possession-weighted target.
 
@@ -49,6 +52,7 @@ def _build_split_rapm_matrices(
       [2*n_players]                -> Home offense intercept
       [2*n_players + 1]            -> Away offense intercept
     """
+    decay_map = season_decay or SEASON_DECAY
     parsed: list[tuple[list[int], list[int], float, float, float, float]] = []
     player_set: set[int] = set()
     total_pts = 0.0
@@ -56,9 +60,9 @@ def _build_split_rapm_matrices(
 
     for s_season, h_str, a_str, poss, h_pts, a_pts in stints:
         lag = target_year - _season_start_year(str(s_season))
-        if lag < 0 or lag > 2:
+        if lag < 0 or lag > max_lag:
             continue
-        w_season = SEASON_DECAY.get(lag, 0.25)
+        w_season = decay_map.get(lag, 0.15)
         h_ids = [int(x) for x in str(h_str).split(",") if x]
         a_ids = [int(x) for x in str(a_str).split(",") if x]
         if len(h_ids) != 5 or len(a_ids) != 5:
