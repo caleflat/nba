@@ -35,7 +35,7 @@ jobs:
       - name: Restore NBA CDN raw cache
         uses: actions/cache@v4
         with:
-          path: /tmp/courtmetric_cache
+          path: /tmp/fiveonfive_cache
           key: nba-cdn-cache-${{ github.run_id }}
           restore-keys: |
             nba-cdn-cache-
@@ -47,7 +47,7 @@ jobs:
 
       - name: Run live NBA ingestion and modeling
         env:
-          NBA_RAW_DIR: /tmp/courtmetric_cache
+          NBA_RAW_DIR: /tmp/fiveonfive_cache
         run: |
           SEASONS="${{ inputs.seasons || '2022-23 2023-24 2024-25 2025-26 2026-27' }}"
           FULL_FLAG=""
@@ -63,11 +63,12 @@ jobs:
           c = duckdb.connect('data/nba.duckdb', read_only=True)
           counts = {t: c.execute(f'SELECT COUNT(*) FROM {t}').fetchone()[0] for t in (
               'dim_teams', 'dim_players', 'fact_games', 'fact_shots', 'fact_lineup_stints',
-              'mart_player_ratings', 'mart_team_ratings', 'mart_game_predictions'
+              'mart_team_ratings', 'mart_game_predictions'
           )}
           print('Verified DuckDB row counts:', counts)
           assert counts['dim_teams'] == 30
-          assert counts['mart_player_ratings'] > 400
+          assert counts['mart_team_ratings'] >= 30
+          assert counts['mart_game_predictions'] > 1000
           assert counts['fact_lineup_stints'] > 10000
           "
 

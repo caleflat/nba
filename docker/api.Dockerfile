@@ -21,7 +21,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PATH="/opt/venv/bin:$PATH" \
     NBA_DATA_DIR="/app/data" \
     NBA_DB_PATH="/app/data/nba.duckdb" \
-    NBA_RAW_DIR="/tmp/courtmetric_cache" \
+    NBA_RAW_DIR="/tmp/fiveonfive_cache" \
     NBA_PROCESSED_DIR="/app/data/processed"
 
 WORKDIR /app
@@ -30,8 +30,8 @@ COPY --from=builder /opt/venv /opt/venv
 COPY docker/api-entrypoint.sh /usr/local/bin/api-entrypoint.sh
 RUN chmod +x /usr/local/bin/api-entrypoint.sh \
     && useradd --create-home --shell /bin/bash appuser \
-    && mkdir -p /app/data/processed /tmp/courtmetric_cache \
-    && chown -R appuser:appuser /app /tmp/courtmetric_cache
+    && mkdir -p /app/data/processed /tmp/fiveonfive_cache \
+    && chown -R appuser:appuser /app /tmp/fiveonfive_cache
 
 USER appuser
 

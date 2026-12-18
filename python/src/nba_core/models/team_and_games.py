@@ -16,7 +16,7 @@ GAME_MARGIN_STD = 11.8  # empirical NBA game margin standard deviation
 def compute_team_ratings_and_predictions(
     conn: duckdb.DuckDBPyConnection,
     season: str,
-    model_version: str = "baseline_v1",
+    model_version: str = "team_v1",
 ) -> dict[str, int]:
     """Fit ridge-adjusted team strength ratings and generate win probabilities for all season games."""
     team_rows = conn.execute(

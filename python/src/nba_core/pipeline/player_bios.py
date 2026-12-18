@@ -117,7 +117,7 @@ def sync_player_bios_in_db(
         dim_updates,
     )
 
-    # Update exact season-specific ages across fact_player_season_stats and mart_player_ratings
+    # Update exact season-specific ages across fact_player_season_stats
     seasons = [
         str(r[0])
         for r in conn.execute("SELECT DISTINCT season FROM fact_player_season_stats").fetchall()
@@ -126,7 +126,6 @@ def sync_player_bios_in_db(
     for season in seasons:
         ref = _season_ref_date(season)
         conn.execute("UPDATE fact_player_season_stats SET age = NULL WHERE season = ?", [season])
-        conn.execute("UPDATE mart_player_ratings SET age = NULL WHERE season = ?", [season])
 
         season_updates = []
         for pid, dob in pid_to_dob.items():
@@ -136,10 +135,6 @@ def sync_player_bios_in_db(
         if season_updates:
             conn.executemany(
                 "UPDATE fact_player_season_stats SET age = ? WHERE season = ? AND player_id = ?",
-                season_updates,
-            )
-            conn.executemany(
-                "UPDATE mart_player_ratings SET age = ? WHERE season = ? AND player_id = ?",
                 season_updates,
             )
             updated_rows += len(season_updates)

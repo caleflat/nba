@@ -950,7 +950,6 @@ def run_cdn_ingestion(
                     "fact_games",
                     "fact_player_season_stats",
                     "fact_team_season_stats",
-                    "mart_player_ratings",
                     "mart_team_ratings",
                     "mart_game_predictions",
                     "dim_players",

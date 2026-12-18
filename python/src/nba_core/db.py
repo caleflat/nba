@@ -183,41 +183,6 @@ CREATE TABLE IF NOT EXISTS fact_lineup_stints (
     away_pts INTEGER NOT NULL
 );
 
--- Versioned player impact mart: supports baseline_v1 now and custom RAPM/DPM later
-CREATE TABLE IF NOT EXISTS mart_player_ratings (
-    season VARCHAR NOT NULL,
-    model_version VARCHAR NOT NULL,
-    as_of_date DATE NOT NULL,
-    player_id BIGINT NOT NULL,
-    team_id BIGINT NOT NULL,
-    position VARCHAR,
-    age DOUBLE,
-    gp INTEGER NOT NULL,
-    minutes DOUBLE NOT NULL,
-    mpg DOUBLE NOT NULL,
-    off_impact DOUBLE NOT NULL,
-    def_impact DOUBLE NOT NULL,
-    total_impact DOUBLE NOT NULL,
-    ewins DOUBLE NOT NULL,
-    box_prior DOUBLE NOT NULL,
-    on_off_component DOUBLE NOT NULL,
-    pts_per_36 DOUBLE NOT NULL,
-    reb_per_36 DOUBLE NOT NULL,
-    ast_per_36 DOUBLE NOT NULL,
-    stl_per_36 DOUBLE NOT NULL,
-    blk_per_36 DOUBLE NOT NULL,
-    tov_per_36 DOUBLE NOT NULL,
-    ts_pct DOUBLE NOT NULL,
-    usg_pct DOUBLE NOT NULL,
-    fg3a_rate DOUBLE NOT NULL,
-    pct_total DOUBLE NOT NULL,
-    pct_off DOUBLE NOT NULL,
-    pct_def DOUBLE NOT NULL,
-    pct_ts DOUBLE NOT NULL,
-    pct_usg DOUBLE NOT NULL,
-    PRIMARY KEY (season, model_version, player_id)
-);
-
 CREATE TABLE IF NOT EXISTS mart_team_ratings (
     season VARCHAR NOT NULL,
     model_version VARCHAR NOT NULL,
@@ -312,7 +277,6 @@ def export_parquet_snapshots(db_path: Path | None = None, out_dir: Path | None =
         "fact_lineups",
         "fact_shots",
         "fact_lineup_stints",
-        "mart_player_ratings",
         "mart_team_ratings",
         "mart_game_predictions",
     ]

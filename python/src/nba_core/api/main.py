@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import defaultdict
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
@@ -524,10 +525,17 @@ def _row_to_lineup(r: tuple) -> LineupOut:
 
 
 def create_app(db_path: Path | None = None) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        if db_path is None:
+            ensure_s3_db_synced(settings.db_path)
+        yield
+
     app = FastAPI(
         title="FiveOnFive NBA API",
         version="2.0.0",
         description="Live NBA scoreboard, official standings, player stats, box scores, and shot charts backed by DuckDB & NBA CDN.",
+        lifespan=lifespan,
     )
 
     app.add_middleware(
@@ -560,11 +568,6 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                     "Cache-Control", "public, max-age=120, s-maxage=300, stale-while-revalidate=600"
                 )
         return response
-
-    @app.on_event("startup")
-    def _startup_sync() -> None:
-        if db_path is None:
-            ensure_s3_db_synced(settings.db_path)
 
     def _conn() -> duckdb.DuckDBPyConnection:
         target = db_path or settings.db_path
@@ -1277,8 +1280,15 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 JOIN dim_teams awt ON awt.team_id = g.away_team_id
                 LEFT JOIN fact_team_season_stats hts ON hts.team_id = g.home_team_id AND hts.season = g.season
                 LEFT JOIN fact_team_season_stats ats ON ats.team_id = g.away_team_id AND ats.season = g.season
-                LEFT JOIN mart_game_predictions p
-                    ON p.game_id = g.game_id AND p.model_version = ?
+                LEFT JOIN (
+                    SELECT
+                        game_id, home_win_prob, away_win_prob, pred_home_margin, pred_total,
+                        ROW_NUMBER() OVER (
+                            PARTITION BY game_id
+                            ORDER BY CASE model_version WHEN ? THEN 0 WHEN 'rapm_v3' THEN 1 ELSE 2 END
+                        ) AS rn
+                    FROM mart_game_predictions
+                ) p ON p.game_id = g.game_id AND p.rn = 1
             """
             recent_rows = conn.execute(
                 f"{game_select} WHERE g.season = ? AND g.status = 'final' AND (ht.abbr = ? OR awt.abbr = ?) ORDER BY g.game_date DESC LIMIT 10",
@@ -1380,8 +1390,15 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 JOIN dim_teams awt ON awt.team_id = g.away_team_id
                 LEFT JOIN fact_team_season_stats hts ON hts.team_id = g.home_team_id AND hts.season = g.season
                 LEFT JOIN fact_team_season_stats ats ON ats.team_id = g.away_team_id AND ats.season = g.season
-                LEFT JOIN mart_game_predictions p
-                    ON p.game_id = g.game_id AND p.model_version = ?
+                LEFT JOIN (
+                    SELECT
+                        game_id, home_win_prob, away_win_prob, pred_home_margin, pred_total,
+                        ROW_NUMBER() OVER (
+                            PARTITION BY game_id
+                            ORDER BY CASE model_version WHEN ? THEN 0 WHEN 'rapm_v3' THEN 1 ELSE 2 END
+                        ) AS rn
+                    FROM mart_game_predictions
+                ) p ON p.game_id = g.game_id AND p.rn = 1
                 WHERE {where_sql}
                 ORDER BY {order_sql}
                 LIMIT ?
@@ -1458,8 +1475,15 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 JOIN dim_teams awt ON awt.team_id = g.away_team_id
                 LEFT JOIN fact_team_season_stats hts ON hts.team_id = g.home_team_id AND hts.season = g.season
                 LEFT JOIN fact_team_season_stats ats ON ats.team_id = g.away_team_id AND ats.season = g.season
-                LEFT JOIN mart_game_predictions p
-                    ON p.game_id = g.game_id AND p.model_version = ?
+                LEFT JOIN (
+                    SELECT
+                        game_id, home_win_prob, away_win_prob, pred_home_margin, pred_total,
+                        ROW_NUMBER() OVER (
+                            PARTITION BY game_id
+                            ORDER BY CASE model_version WHEN ? THEN 0 WHEN 'rapm_v3' THEN 1 ELSE 2 END
+                        ) AS rn
+                    FROM mart_game_predictions
+                ) p ON p.game_id = g.game_id AND p.rn = 1
                 WHERE g.game_id = ?
                 """,
                 [settings.default_model_version, game_id],

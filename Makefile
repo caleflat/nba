@@ -53,7 +53,7 @@ test:
 
 lint:
 	$(VENV)/bin/ruff check python/src python/tests
-	cd web && npm run lint
+	cd web && npm run typecheck
 
 docker-build:
 	docker compose build
