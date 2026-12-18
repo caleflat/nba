@@ -1,14 +1,15 @@
-"""Live NBA CDN proxy with thread-safe in-memory TTL caching.
+"""Live NBA data proxy with thread-safe in-memory TTL caching.
 
-Fetches today's live scoreboard and per-game box scores directly from
-`cdn.nba.com`, with short TTLs for live games, long TTLs for completed games,
-and graceful fallbacks when offline or in test environments.
+Primary source: `cdn.nba.com` (official NBA live JSON feeds).
+Automatic fallback: `site.api.espn.com` (works reliably from AWS Lambda IPs
+where `cdn.nba.com` Akamai rules may return 403).
 """
 
 from __future__ import annotations
 
 import logging
 import os
+import re
 import threading
 import time
 from typing import Any
@@ -22,6 +23,17 @@ logger = logging.getLogger(__name__)
 
 CDN_SCOREBOARD_URL = "https://cdn.nba.com/static/json/liveData/scoreboard/todaysScoreboard_00.json"
 CDN_BOX_URL = "https://cdn.nba.com/static/json/liveData/boxscore/boxscore_{game_id}.json"
+ESPN_SCOREBOARD_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard"
+ESPN_SUMMARY_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary"
+
+ESPN_TO_NBA_ABBR = {
+    "GS": "GSW",
+    "NO": "NOP",
+    "NY": "NYK",
+    "SA": "SAS",
+    "UTAH": "UTA",
+    "WSH": "WAS",
+}
 
 _CACHE_LOCK = threading.Lock()
 _CACHE: dict[str, tuple[float, Any]] = {}
@@ -29,6 +41,15 @@ _CACHE: dict[str, tuple[float, Any]] = {}
 
 def _live_fetch_enabled() -> bool:
     return os.getenv("NBA_DISABLE_LIVE_CDN", "").lower() not in ("1", "true", "yes")
+
+
+def _norm_abbr(raw: str) -> str:
+    up = str(raw or "").strip().upper()
+    return ESPN_TO_NBA_ABBR.get(up, up)
+
+
+def _norm_name(name: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", name.lower())
 
 
 def _cache_get(key: str) -> Any | None:
@@ -47,7 +68,6 @@ def _cache_get(key: str) -> Any | None:
 def _cache_set(key: str, payload: Any, ttl_seconds: float) -> None:
     with _CACHE_LOCK:
         if len(_CACHE) > 256:
-            # Evict expired entries first, then oldest half
             now = time.monotonic()
             expired = [k for k, (exp, _) in _CACHE.items() if now >= exp]
             for k in expired:
@@ -61,11 +81,19 @@ def _cache_set(key: str, payload: Any, ttl_seconds: float) -> None:
 def _format_minutes(raw_clock: str | None) -> str:
     if not raw_clock:
         return "0:00"
-    secs = int(round(parse_clock_to_seconds_remaining(str(raw_clock))))
-    if secs <= 0:
-        return "0:00"
-    mins, rem = divmod(secs, 60)
-    return f"{mins}:{rem:02d}"
+    s = str(raw_clock).strip()
+    if s.startswith("PT"):
+        secs = int(round(parse_clock_to_seconds_remaining(s)))
+        if secs <= 0:
+            return "0:00"
+        mins, rem = divmod(secs, 60)
+        return f"{mins}:{rem:02d}"
+    if ":" in s:
+        return s
+    try:
+        return f"{int(float(s))}:00"
+    except ValueError:
+        return s
 
 
 def _format_game_clock(raw_clock: str | None) -> str:
@@ -82,8 +110,124 @@ def _format_game_clock(raw_clock: str | None) -> str:
     return s.strip()
 
 
-def fetch_live_scoreboard(timeout: float = 4.0) -> dict[str, Any] | None:
-    """Fetch and cache `todaysScoreboard_00.json` from cdn.nba.com (30s TTL)."""
+def _parse_made_att(val: str) -> tuple[int, int]:
+    parts = str(val or "0-0").split("-")
+    if len(parts) == 2:
+        try:
+            return int(parts[0]), int(parts[1])
+        except ValueError:
+            return 0, 0
+    return 0, 0
+
+
+def _safe_int(val: Any) -> int:
+    try:
+        return int(round(float(str(val).replace("+", ""))))
+    except Exception:
+        return 0
+
+
+def _fetch_espn_scoreboard(
+    date_iso: str | None = None,
+    *,
+    nba_game_lookup: dict[tuple[str, str, str], str] | None = None,
+    team_id_by_abbr: dict[str, int] | None = None,
+    timeout: float = 5.0,
+) -> dict[str, Any] | None:
+    """Fetch today's or a specific date's scoreboard from ESPN's public NBA API."""
+    params = {}
+    if date_iso:
+        params["dates"] = date_iso.replace("-", "")
+    cache_key = f"espn:scoreboard:{date_iso or 'today'}"
+    cached = _cache_get(cache_key)
+    if cached is not None:
+        return cached
+
+    try:
+        with httpx.Client(timeout=timeout, follow_redirects=True) as client:
+            resp = client.get(ESPN_SCOREBOARD_URL, params=params)
+            if resp.status_code != 200:
+                return None
+            raw = resp.json()
+    except Exception as exc:
+        logger.debug("ESPN scoreboard fetch failed: %s", exc)
+        return None
+
+    day = (raw.get("day") or {}).get("date") or date_iso or ""
+    parsed_games: list[dict[str, Any]] = []
+    for ev in raw.get("events") or []:
+        comps = ev.get("competitions") or []
+        if not comps:
+            continue
+        comp = comps[0]
+        st_type = (comp.get("status") or {}).get("type") or {}
+        state = str(st_type.get("state") or "pre")
+        status = "live" if state == "in" else ("final" if state == "post" else "scheduled")
+        status_text = str(st_type.get("shortDetail") or st_type.get("description") or status.title())
+        period = int((comp.get("status") or {}).get("period") or 0)
+        clock = str((comp.get("status") or {}).get("displayClock") or "")
+
+        competitors = comp.get("competitors") or []
+        home_c = next((c for c in competitors if c.get("homeAway") == "home"), None)
+        away_c = next((c for c in competitors if c.get("homeAway") == "away"), None)
+        if not home_c or not away_c:
+            continue
+
+        h_abbr = _norm_abbr((home_c.get("team") or {}).get("abbreviation", ""))
+        a_abbr = _norm_abbr((away_c.get("team") or {}).get("abbreviation", ""))
+        h_name = str((home_c.get("team") or {}).get("displayName") or h_abbr)
+        a_name = str((away_c.get("team") or {}).get("displayName") or a_abbr)
+        h_rec = ((home_c.get("records") or [{}])[0]).get("summary") or "0-0"
+        a_rec = ((away_c.get("records") or [{}])[0]).get("summary") or "0-0"
+        h_score = _safe_int(home_c.get("score")) if status != "scheduled" else None
+        a_score = _safe_int(away_c.get("score")) if status != "scheduled" else None
+
+        # Prefer matching official NBA game_id from DuckDB so /games/{id} resolves cleanly
+        nba_gid = None
+        if nba_game_lookup and day:
+            nba_gid = nba_game_lookup.get((day, h_abbr, a_abbr))
+        game_id = nba_gid or str(ev.get("id") or "")
+
+        parsed_games.append(
+            {
+                "game_id": game_id,
+                "espn_event_id": str(ev.get("id") or ""),
+                "status": status,
+                "status_text": status_text,
+                "period": period,
+                "game_clock": clock,
+                "home_team_id": (team_id_by_abbr or {}).get(h_abbr, 0),
+                "home_abbr": h_abbr,
+                "home_name": h_name,
+                "home_record": str(h_rec),
+                "home_score": h_score,
+                "away_team_id": (team_id_by_abbr or {}).get(a_abbr, 0),
+                "away_abbr": a_abbr,
+                "away_name": a_name,
+                "away_record": str(a_rec),
+                "away_score": a_score,
+                "home_leader": None,
+                "away_leader": None,
+            }
+        )
+
+    result = {
+        "game_date": str(day),
+        "source": "live_espn",
+        "games": parsed_games,
+    }
+    ttl = 30.0 if not date_iso else 3600.0
+    _cache_set(cache_key, result, ttl_seconds=ttl)
+    return result
+
+
+def fetch_live_scoreboard(
+    *,
+    nba_game_lookup: dict[tuple[str, str, str], str] | None = None,
+    team_id_by_abbr: dict[str, int] | None = None,
+    timeout: float = 4.0,
+) -> dict[str, Any] | None:
+    """Fetch and cache today's live scoreboard (NBA CDN primary, ESPN fallback)."""
     if not _live_fetch_enabled():
         return None
     cache_key = "live:scoreboard"
@@ -91,126 +235,160 @@ def fetch_live_scoreboard(timeout: float = 4.0) -> dict[str, Any] | None:
     if cached is not None:
         return cached
 
+    # 1. Try official NBA CDN first
     try:
         with httpx.Client(timeout=timeout, follow_redirects=True) as client:
             resp = client.get(CDN_SCOREBOARD_URL, headers=NBA_HEADERS)
-            if resp.status_code != 200:
-                return None
-            raw = resp.json()
+            if resp.status_code == 200:
+                raw = resp.json()
+                sb = raw.get("scoreboard") or {}
+                raw_games = sb.get("games") or []
+                parsed_games: list[dict[str, Any]] = []
+                for g in raw_games:
+                    status_code = int(g.get("gameStatus") or 1)
+                    status = (
+                        "live"
+                        if status_code == 2
+                        else ("final" if status_code == 3 else "scheduled")
+                    )
+                    ht = g.get("homeTeam") or {}
+                    at = g.get("awayTeam") or {}
+                    leaders = g.get("gameLeaders") or {}
+                    h_lead = leaders.get("homeLeaders") or {}
+                    a_lead = leaders.get("awayLeaders") or {}
+
+                    def _fmt_leader(ld: dict[str, Any]) -> dict[str, Any] | None:
+                        pid = int(ld.get("personId") or 0)
+                        name = str(ld.get("name") or "").strip()
+                        if not pid or not name:
+                            return None
+                        return {
+                            "player_id": pid,
+                            "name": name,
+                            "points": int(ld.get("points") or 0),
+                            "rebounds": int(ld.get("rebounds") or 0),
+                            "assists": int(ld.get("assists") or 0),
+                        }
+
+                    h_score = int(ht.get("score") or 0) if status != "scheduled" else None
+                    a_score = int(at.get("score") or 0) if status != "scheduled" else None
+
+                    parsed_games.append(
+                        {
+                            "game_id": str(g.get("gameId") or ""),
+                            "status": status,
+                            "status_text": str(g.get("gameStatusText") or status.title()).strip(),
+                            "period": int(g.get("period") or 0),
+                            "game_clock": _format_game_clock(g.get("gameClock")),
+                            "home_team_id": int(ht.get("teamId") or 0),
+                            "home_abbr": str(ht.get("teamTricode") or ""),
+                            "home_name": f"{ht.get('teamCity', '')} {ht.get('teamName', '')}".strip()
+                            or str(ht.get("teamTricode") or ""),
+                            "home_record": f"{int(ht.get('wins') or 0)}-{int(ht.get('losses') or 0)}",
+                            "home_score": h_score,
+                            "away_team_id": int(at.get("teamId") or 0),
+                            "away_abbr": str(at.get("teamTricode") or ""),
+                            "away_name": f"{at.get('teamCity', '')} {at.get('teamName', '')}".strip()
+                            or str(at.get("teamTricode") or ""),
+                            "away_record": f"{int(at.get('wins') or 0)}-{int(at.get('losses') or 0)}",
+                            "away_score": a_score,
+                            "home_leader": _fmt_leader(h_lead),
+                            "away_leader": _fmt_leader(a_lead),
+                        }
+                    )
+
+                if parsed_games:
+                    result = {
+                        "game_date": str(sb.get("gameDate") or ""),
+                        "source": "live_cdn",
+                        "games": parsed_games,
+                    }
+                    _cache_set(cache_key, result, ttl_seconds=30.0)
+                    return result
     except Exception as exc:
-        logger.debug("Live scoreboard fetch failed: %s", exc)
+        logger.debug("NBA CDN scoreboard failed: %s", exc)
+
+    # 2. Fallback to ESPN public scoreboard (works reliably from AWS Lambda)
+    espn = _fetch_espn_scoreboard(
+        nba_game_lookup=nba_game_lookup,
+        team_id_by_abbr=team_id_by_abbr,
+        timeout=timeout,
+    )
+    if espn and espn["games"]:
+        _cache_set(cache_key, espn, ttl_seconds=30.0)
+        return espn
+    return None
+
+
+def _fetch_espn_boxscore(
+    *,
+    game_id: str,
+    game_date: str,
+    home_abbr: str,
+    away_abbr: str,
+    player_id_by_norm_name: dict[str, int] | None = None,
+    timeout: float = 6.0,
+) -> dict[str, Any] | None:
+    """Resolve an NBA game by (date, home, away) on ESPN and parse its full boxscore + linescore."""
+    sb = _fetch_espn_scoreboard(date_iso=game_date, timeout=timeout)
+    if not sb or not sb["games"]:
         return None
 
-    sb = raw.get("scoreboard") or {}
-    raw_games = sb.get("games") or []
-    parsed_games: list[dict[str, Any]] = []
-    for g in raw_games:
-        status_code = int(g.get("gameStatus") or 1)
-        status = "live" if status_code == 2 else ("final" if status_code == 3 else "scheduled")
-        ht = g.get("homeTeam") or {}
-        at = g.get("awayTeam") or {}
-        leaders = g.get("gameLeaders") or {}
-        h_lead = leaders.get("homeLeaders") or {}
-        a_lead = leaders.get("awayLeaders") or {}
-
-        def _fmt_leader(ld: dict[str, Any]) -> dict[str, Any] | None:
-            pid = int(ld.get("personId") or 0)
-            name = str(ld.get("name") or "").strip()
-            if not pid or not name:
-                return None
-            return {
-                "player_id": pid,
-                "name": name,
-                "points": int(ld.get("points") or 0),
-                "rebounds": int(ld.get("rebounds") or 0),
-                "assists": int(ld.get("assists") or 0),
-            }
-
-        h_score = int(ht.get("score") or 0) if status != "scheduled" else None
-        a_score = int(at.get("score") or 0) if status != "scheduled" else None
-
-        parsed_games.append(
-            {
-                "game_id": str(g.get("gameId") or ""),
-                "status": status,
-                "status_text": str(g.get("gameStatusText") or status.title()).strip(),
-                "period": int(g.get("period") or 0),
-                "game_clock": _format_game_clock(g.get("gameClock")),
-                "home_team_id": int(ht.get("teamId") or 0),
-                "home_abbr": str(ht.get("teamTricode") or ""),
-                "home_name": f"{ht.get('teamCity', '')} {ht.get('teamName', '')}".strip()
-                or str(ht.get("teamTricode") or ""),
-                "home_record": f"{int(ht.get('wins') or 0)}-{int(ht.get('losses') or 0)}",
-                "home_score": h_score,
-                "away_team_id": int(at.get("teamId") or 0),
-                "away_abbr": str(at.get("teamTricode") or ""),
-                "away_name": f"{at.get('teamCity', '')} {at.get('teamName', '')}".strip()
-                or str(at.get("teamTricode") or ""),
-                "away_record": f"{int(at.get('wins') or 0)}-{int(at.get('losses') or 0)}",
-                "away_score": a_score,
-                "home_leader": _fmt_leader(h_lead),
-                "away_leader": _fmt_leader(a_lead),
-            }
-        )
-
-    result = {
-        "game_date": str(sb.get("gameDate") or ""),
-        "source": "live_cdn",
-        "games": parsed_games,
-    }
-    _cache_set(cache_key, result, ttl_seconds=30.0)
-    return result
-
-
-def fetch_game_boxscore(game_id: str, timeout: float = 5.0) -> dict[str, Any] | None:
-    """Fetch and cache per-game boxscore + linescore from cdn.nba.com."""
-    if not _live_fetch_enabled():
-        return None
-    if not game_id or not game_id.isdigit():
+    match = next(
+        (
+            g
+            for g in sb["games"]
+            if g["home_abbr"] == home_abbr.upper() and g["away_abbr"] == away_abbr.upper()
+        ),
+        None,
+    )
+    if not match or not match.get("espn_event_id"):
         return None
 
-    cache_key = f"live:boxscore:{game_id}"
-    cached = _cache_get(cache_key)
-    if cached is not None:
-        return cached if cached != "__MISS__" else None
-
+    espn_id = match["espn_event_id"]
     try:
-        url = CDN_BOX_URL.format(game_id=game_id)
         with httpx.Client(timeout=timeout, follow_redirects=True) as client:
-            resp = client.get(url, headers=NBA_HEADERS)
+            resp = client.get(ESPN_SUMMARY_URL, params={"event": espn_id})
             if resp.status_code != 200:
-                _cache_set(cache_key, "__MISS__", ttl_seconds=120.0)
                 return None
             raw = resp.json()
     except Exception as exc:
-        logger.debug("Boxscore fetch failed for %s: %s", game_id, exc)
+        logger.debug("ESPN summary fetch failed for %s: %s", espn_id, exc)
         return None
 
-    g = raw.get("game") or {}
-    if not g:
-        return None
+    header = raw.get("header") or {}
+    h_comp = (header.get("competitions") or [{}])[0]
+    st_type = (h_comp.get("status") or {}).get("type") or {}
+    state = str(st_type.get("state") or "post")
+    status = "live" if state == "in" else ("final" if state == "post" else "scheduled")
+    status_text = str(st_type.get("shortDetail") or st_type.get("description") or status.title())
+    period = int((h_comp.get("status") or {}).get("period") or 0)
+    clock = str((h_comp.get("status") or {}).get("displayClock") or "")
 
-    status_code = int(g.get("gameStatus") or 1)
-    status = "live" if status_code == 2 else ("final" if status_code == 3 else "scheduled")
-
-    def _parse_team(team_obj: dict[str, Any]) -> dict[str, Any]:
-        periods = [
+    # Linescores from header competitors
+    linescores_by_abbr: dict[str, list[dict[str, Any]]] = {}
+    scores_by_abbr: dict[str, int] = {}
+    for c in h_comp.get("competitors") or []:
+        ab = _norm_abbr((c.get("team") or {}).get("abbreviation", ""))
+        scores_by_abbr[ab] = _safe_int(c.get("score"))
+        linescores_by_abbr[ab] = [
             {
-                "period": int(p.get("period") or 0),
-                "period_type": str(p.get("periodType") or "REGULAR"),
-                "score": int(p.get("score") or 0),
+                "period": idx,
+                "period_type": "REGULAR" if idx <= 4 else "OVERTIME",
+                "score": _safe_int(ls.get("displayValue") or ls.get("value")),
             }
-            for p in (team_obj.get("periods") or [])
+            for idx, ls in enumerate(c.get("linescores") or [], start=1)
         ]
-        st = team_obj.get("statistics") or {}
-        fgm = int(st.get("fieldGoalsMade") or 0)
-        fga = int(st.get("fieldGoalsAttempted") or 0)
-        fg3m = int(st.get("threePointersMade") or 0)
-        fg3a = int(st.get("threePointersAttempted") or 0)
-        ftm = int(st.get("freeThrowsMade") or 0)
-        fta = int(st.get("freeThrowsAttempted") or 0)
 
-        team_stats = {
+    bs = raw.get("boxscore") or {}
+    team_stats_by_abbr: dict[str, dict[str, Any]] = {}
+    for t_entry in bs.get("teams") or []:
+        ab = _norm_abbr((t_entry.get("team") or {}).get("abbreviation", ""))
+        kv = {str(s.get("name") or ""): str(s.get("displayValue") or "0") for s in (t_entry.get("statistics") or [])}
+        fgm, fga = _parse_made_att(kv.get("fieldGoalsMade-fieldGoalsAttempted", "0-0"))
+        fg3m, fg3a = _parse_made_att(kv.get("threePointFieldGoalsMade-threePointFieldGoalsAttempted", "0-0"))
+        ftm, fta = _parse_made_att(kv.get("freeThrowsMade-freeThrowsAttempted", "0-0"))
+        team_stats_by_abbr[ab] = {
             "fgm": fgm,
             "fga": fga,
             "fg_pct": round(fgm / fga, 4) if fga > 0 else 0.0,
@@ -220,89 +398,316 @@ def fetch_game_boxscore(game_id: str, timeout: float = 5.0) -> dict[str, Any] | 
             "ftm": ftm,
             "fta": fta,
             "ft_pct": round(ftm / fta, 4) if fta > 0 else 0.0,
-            "reb": int(st.get("reboundsTotal") or 0),
-            "oreb": int(st.get("reboundsOffensive") or 0),
-            "dreb": int(st.get("reboundsDefensive") or 0),
-            "ast": int(st.get("assists") or 0),
-            "stl": int(st.get("steals") or 0),
-            "blk": int(st.get("blocks") or 0),
-            "tov": int(st.get("turnovers") or st.get("turnoversTotal") or 0),
-            "pf": int(st.get("foulsPersonal") or 0),
-            "pts_in_paint": int(st.get("pointsInThePaint") or 0),
-            "fast_break_pts": int(st.get("pointsFastBreak") or 0),
-            "pts_from_tov": int(st.get("pointsFromTurnovers") or 0),
-            "bench_pts": int(st.get("benchPoints") or 0),
-            "biggest_lead": int(st.get("biggestLead") or 0),
+            "reb": _safe_int(kv.get("totalRebounds")),
+            "oreb": _safe_int(kv.get("offensiveRebounds")),
+            "dreb": _safe_int(kv.get("defensiveRebounds")),
+            "ast": _safe_int(kv.get("assists")),
+            "stl": _safe_int(kv.get("steals")),
+            "blk": _safe_int(kv.get("blocks")),
+            "tov": _safe_int(kv.get("turnovers") or kv.get("totalTurnovers")),
+            "pf": _safe_int(kv.get("fouls")),
+            "pts_in_paint": _safe_int(kv.get("pointsInPaint")),
+            "fast_break_pts": _safe_int(kv.get("fastBreakPoints")),
+            "pts_from_tov": _safe_int(kv.get("turnoverPoints")),
+            "bench_pts": 0,
+            "biggest_lead": _safe_int(kv.get("largestLead")),
         }
 
-        players: list[dict[str, Any]] = []
-        for pl in team_obj.get("players") or []:
-            pid = int(pl.get("personId") or 0)
-            if not pid:
+    players_by_abbr: dict[str, list[dict[str, Any]]] = {}
+    names_by_abbr: dict[str, str] = {}
+    for p_entry in bs.get("players") or []:
+        t_obj = p_entry.get("team") or {}
+        ab = _norm_abbr(t_obj.get("abbreviation", ""))
+        names_by_abbr[ab] = str(t_obj.get("displayName") or ab)
+        stat_blocks = p_entry.get("statistics") or []
+        if not stat_blocks:
+            players_by_abbr[ab] = []
+            continue
+        labels = [str(x).upper() for x in (stat_blocks[0].get("labels") or [])]
+        lbl_idx = {lbl: i for i, lbl in enumerate(labels)}
+
+        parsed_list: list[dict[str, Any]] = []
+        bench_pts = 0
+        for ath in stat_blocks[0].get("athletes") or []:
+            if ath.get("didNotPlay"):
                 continue
-            ps = pl.get("statistics") or {}
-            played = str(pl.get("played") or "0") == "1"
-            mins_sec = parse_clock_to_seconds_remaining(str(ps.get("minutes") or "PT00M00.00S"))
-            if not played and mins_sec <= 0:
+            st_vals = ath.get("stats") or []
+            if not st_vals:
                 continue
-            players.append(
+
+            def _val(col: str, default: str = "0") -> str:
+                i = lbl_idx.get(col)
+                return str(st_vals[i]) if i is not None and i < len(st_vals) else default
+
+            a_obj = ath.get("athlete") or {}
+            full_name = str(a_obj.get("displayName") or "")
+            mapped_pid = (player_id_by_norm_name or {}).get(_norm_name(full_name))
+            pid = mapped_pid or _safe_int(a_obj.get("id"))
+            fgm, fga = _parse_made_att(_val("FG", "0-0"))
+            fg3m, fg3a = _parse_made_att(_val("3PT", "0-0"))
+            ftm, fta = _parse_made_att(_val("FT", "0-0"))
+            mins_raw = _val("MIN", "0")
+            mins_sec = _safe_int(mins_raw.split(":")[0]) * 60
+            pts = _safe_int(_val("PTS"))
+            is_starter = bool(ath.get("starter"))
+            if not is_starter:
+                bench_pts += pts
+
+            parsed_list.append(
                 {
                     "player_id": pid,
-                    "name": str(pl.get("name") or pl.get("nameI") or f"Player {pid}"),
-                    "jersey": str(pl.get("jerseyNum") or ""),
-                    "position": str(pl.get("position") or ""),
-                    "starter": str(pl.get("starter") or "0") == "1",
-                    "minutes": _format_minutes(ps.get("minutes")),
-                    "minutes_sec": int(round(mins_sec)),
-                    "pts": int(ps.get("points") or 0),
-                    "reb": int(ps.get("reboundsTotal") or 0),
-                    "oreb": int(ps.get("reboundsOffensive") or 0),
-                    "dreb": int(ps.get("reboundsDefensive") or 0),
-                    "ast": int(ps.get("assists") or 0),
-                    "stl": int(ps.get("steals") or 0),
-                    "blk": int(ps.get("blocks") or 0),
-                    "tov": int(ps.get("turnovers") or 0),
-                    "pf": int(ps.get("foulsPersonal") or 0),
-                    "fgm": int(ps.get("fieldGoalsMade") or 0),
-                    "fga": int(ps.get("fieldGoalsAttempted") or 0),
-                    "fg3m": int(ps.get("threePointersMade") or 0),
-                    "fg3a": int(ps.get("threePointersAttempted") or 0),
-                    "ftm": int(ps.get("freeThrowsMade") or 0),
-                    "fta": int(ps.get("freeThrowsAttempted") or 0),
-                    "plus_minus": int(round(float(ps.get("plusMinusPoints") or 0))),
+                    "name": full_name,
+                    "jersey": str(a_obj.get("jersey") or ""),
+                    "position": str((a_obj.get("position") or {}).get("abbreviation") or ""),
+                    "starter": is_starter,
+                    "minutes": _format_minutes(mins_raw),
+                    "minutes_sec": mins_sec,
+                    "pts": pts,
+                    "reb": _safe_int(_val("REB")),
+                    "oreb": _safe_int(_val("OREB")),
+                    "dreb": _safe_int(_val("DREB")),
+                    "ast": _safe_int(_val("AST")),
+                    "stl": _safe_int(_val("STL")),
+                    "blk": _safe_int(_val("BLK")),
+                    "tov": _safe_int(_val("TO")),
+                    "pf": _safe_int(_val("PF")),
+                    "fgm": fgm,
+                    "fga": fga,
+                    "fg3m": fg3m,
+                    "fg3a": fg3a,
+                    "ftm": ftm,
+                    "fta": fta,
+                    "plus_minus": _safe_int(_val("+/-")),
                 }
             )
 
-        # Starters first (by minutes), then bench (by minutes)
-        players.sort(key=lambda p: (0 if p["starter"] else 1, -p["minutes_sec"], -p["pts"]))
+        parsed_list.sort(key=lambda p: (0 if p["starter"] else 1, -p["minutes_sec"], -p["pts"]))
+        players_by_abbr[ab] = parsed_list
+        if ab in team_stats_by_abbr:
+            team_stats_by_abbr[ab]["bench_pts"] = bench_pts
 
-        return {
-            "team_id": int(team_obj.get("teamId") or 0),
-            "abbr": str(team_obj.get("teamTricode") or ""),
-            "name": f"{team_obj.get('teamCity', '')} {team_obj.get('teamName', '')}".strip(),
-            "score": int(team_obj.get("score") or 0),
-            "periods": periods,
-            "team_stats": team_stats,
-            "players": players,
-        }
+    h_ab = home_abbr.upper()
+    a_ab = away_abbr.upper()
+    if not players_by_abbr.get(h_ab) and not players_by_abbr.get(a_ab):
+        return None
 
-    arena = g.get("arena") or {}
+    venue = (raw.get("gameInfo") or {}).get("venue") or {}
+    v_addr = venue.get("address") or {}
     arena_label = ", ".join(
-        p for p in [str(arena.get("arenaName") or "").strip(), str(arena.get("arenaCity") or "").strip()] if p
+        p for p in [str(venue.get("fullName") or "").strip(), str(v_addr.get("city") or "").strip()] if p
     )
+    attendance = _safe_int((raw.get("gameInfo") or {}).get("attendance")) or None
 
-    payload = {
-        "game_id": game_id,
-        "status": status,
-        "status_text": str(g.get("gameStatusText") or status.title()).strip(),
-        "period": int(g.get("period") or 0),
-        "game_clock": _format_game_clock(g.get("gameClock")),
-        "arena": arena_label or None,
-        "attendance": int(g.get("attendance") or 0) or None,
-        "away": _parse_team(g.get("awayTeam") or {}),
-        "home": _parse_team(g.get("homeTeam") or {}),
+    empty_stats = {
+        "fgm": 0, "fga": 0, "fg_pct": 0.0,
+        "fg3m": 0, "fg3a": 0, "fg3_pct": 0.0,
+        "ftm": 0, "fta": 0, "ft_pct": 0.0,
+        "reb": 0, "oreb": 0, "dreb": 0, "ast": 0, "stl": 0, "blk": 0, "tov": 0, "pf": 0,
+        "pts_in_paint": 0, "fast_break_pts": 0, "pts_from_tov": 0, "bench_pts": 0, "biggest_lead": 0,
     }
 
-    ttl = 86400.0 if status == "final" else 45.0
+    return {
+        "game_id": game_id,
+        "status": status,
+        "status_text": status_text,
+        "period": period,
+        "game_clock": clock,
+        "arena": arena_label or None,
+        "attendance": attendance,
+        "away": {
+            "team_id": 0,
+            "abbr": a_ab,
+            "name": names_by_abbr.get(a_ab, a_ab),
+            "score": scores_by_abbr.get(a_ab, 0),
+            "periods": linescores_by_abbr.get(a_ab, []),
+            "team_stats": team_stats_by_abbr.get(a_ab, empty_stats),
+            "players": players_by_abbr.get(a_ab, []),
+        },
+        "home": {
+            "team_id": 0,
+            "abbr": h_ab,
+            "name": names_by_abbr.get(h_ab, h_ab),
+            "score": scores_by_abbr.get(h_ab, 0),
+            "periods": linescores_by_abbr.get(h_ab, []),
+            "team_stats": team_stats_by_abbr.get(h_ab, empty_stats),
+            "players": players_by_abbr.get(h_ab, []),
+        },
+    }
+
+
+def fetch_game_boxscore(
+    game_id: str,
+    *,
+    game_date: str | None = None,
+    home_abbr: str | None = None,
+    away_abbr: str | None = None,
+    player_id_by_norm_name: dict[str, int] | None = None,
+    timeout: float = 5.0,
+) -> dict[str, Any] | None:
+    """Fetch and cache per-game boxscore + linescore (NBA CDN primary, ESPN fallback)."""
+    if not _live_fetch_enabled():
+        return None
+    if not game_id:
+        return None
+
+    cache_key = f"live:boxscore:{game_id}"
+    cached = _cache_get(cache_key)
+    if cached is not None:
+        return cached if cached != "__MISS__" else None
+
+    payload: dict[str, Any] | None = None
+
+    # 1. Try official NBA CDN boxscore if numeric NBA game ID
+    if game_id.isdigit():
+        try:
+            url = CDN_BOX_URL.format(game_id=game_id)
+            with httpx.Client(timeout=timeout, follow_redirects=True) as client:
+                resp = client.get(url, headers=NBA_HEADERS)
+                if resp.status_code == 200:
+                    raw = resp.json()
+                    g = raw.get("game") or {}
+                    if g:
+                        status_code = int(g.get("gameStatus") or 1)
+                        status = (
+                            "live"
+                            if status_code == 2
+                            else ("final" if status_code == 3 else "scheduled")
+                        )
+
+                        def _parse_team(team_obj: dict[str, Any]) -> dict[str, Any]:
+                            periods = [
+                                {
+                                    "period": int(p.get("period") or 0),
+                                    "period_type": str(p.get("periodType") or "REGULAR"),
+                                    "score": int(p.get("score") or 0),
+                                }
+                                for p in (team_obj.get("periods") or [])
+                            ]
+                            st = team_obj.get("statistics") or {}
+                            fgm = int(st.get("fieldGoalsMade") or 0)
+                            fga = int(st.get("fieldGoalsAttempted") or 0)
+                            fg3m = int(st.get("threePointersMade") or 0)
+                            fg3a = int(st.get("threePointersAttempted") or 0)
+                            ftm = int(st.get("freeThrowsMade") or 0)
+                            fta = int(st.get("freeThrowsAttempted") or 0)
+
+                            team_stats = {
+                                "fgm": fgm,
+                                "fga": fga,
+                                "fg_pct": round(fgm / fga, 4) if fga > 0 else 0.0,
+                                "fg3m": fg3m,
+                                "fg3a": fg3a,
+                                "fg3_pct": round(fg3m / fg3a, 4) if fg3a > 0 else 0.0,
+                                "ftm": ftm,
+                                "fta": fta,
+                                "ft_pct": round(ftm / fta, 4) if fta > 0 else 0.0,
+                                "reb": int(st.get("reboundsTotal") or 0),
+                                "oreb": int(st.get("reboundsOffensive") or 0),
+                                "dreb": int(st.get("reboundsDefensive") or 0),
+                                "ast": int(st.get("assists") or 0),
+                                "stl": int(st.get("steals") or 0),
+                                "blk": int(st.get("blocks") or 0),
+                                "tov": int(st.get("turnovers") or st.get("turnoversTotal") or 0),
+                                "pf": int(st.get("foulsPersonal") or 0),
+                                "pts_in_paint": int(st.get("pointsInThePaint") or 0),
+                                "fast_break_pts": int(st.get("pointsFastBreak") or 0),
+                                "pts_from_tov": int(st.get("pointsFromTurnovers") or 0),
+                                "bench_pts": int(st.get("benchPoints") or 0),
+                                "biggest_lead": int(st.get("biggestLead") or 0),
+                            }
+
+                            players: list[dict[str, Any]] = []
+                            for pl in team_obj.get("players") or []:
+                                pid = int(pl.get("personId") or 0)
+                                if not pid:
+                                    continue
+                                ps = pl.get("statistics") or {}
+                                played = str(pl.get("played") or "0") == "1"
+                                mins_sec = parse_clock_to_seconds_remaining(
+                                    str(ps.get("minutes") or "PT00M00.00S")
+                                )
+                                if not played and mins_sec <= 0:
+                                    continue
+                                players.append(
+                                    {
+                                        "player_id": pid,
+                                        "name": str(pl.get("name") or pl.get("nameI") or f"Player {pid}"),
+                                        "jersey": str(pl.get("jerseyNum") or ""),
+                                        "position": str(pl.get("position") or ""),
+                                        "starter": str(pl.get("starter") or "0") == "1",
+                                        "minutes": _format_minutes(ps.get("minutes")),
+                                        "minutes_sec": int(round(mins_sec)),
+                                        "pts": int(ps.get("points") or 0),
+                                        "reb": int(ps.get("reboundsTotal") or 0),
+                                        "oreb": int(ps.get("reboundsOffensive") or 0),
+                                        "dreb": int(ps.get("reboundsDefensive") or 0),
+                                        "ast": int(ps.get("assists") or 0),
+                                        "stl": int(ps.get("steals") or 0),
+                                        "blk": int(ps.get("blocks") or 0),
+                                        "tov": int(ps.get("turnovers") or 0),
+                                        "pf": int(ps.get("foulsPersonal") or 0),
+                                        "fgm": int(ps.get("fieldGoalsMade") or 0),
+                                        "fga": int(ps.get("fieldGoalsAttempted") or 0),
+                                        "fg3m": int(ps.get("threePointersMade") or 0),
+                                        "fg3a": int(ps.get("threePointersAttempted") or 0),
+                                        "ftm": int(ps.get("freeThrowsMade") or 0),
+                                        "fta": int(ps.get("freeThrowsAttempted") or 0),
+                                        "plus_minus": int(round(float(ps.get("plusMinusPoints") or 0))),
+                                    }
+                                )
+
+                            players.sort(
+                                key=lambda p: (0 if p["starter"] else 1, -p["minutes_sec"], -p["pts"])
+                            )
+
+                            return {
+                                "team_id": int(team_obj.get("teamId") or 0),
+                                "abbr": str(team_obj.get("teamTricode") or ""),
+                                "name": f"{team_obj.get('teamCity', '')} {team_obj.get('teamName', '')}".strip(),
+                                "score": int(team_obj.get("score") or 0),
+                                "periods": periods,
+                                "team_stats": team_stats,
+                                "players": players,
+                            }
+
+                        arena = g.get("arena") or {}
+                        arena_label = ", ".join(
+                            p
+                            for p in [
+                                str(arena.get("arenaName") or "").strip(),
+                                str(arena.get("arenaCity") or "").strip(),
+                            ]
+                            if p
+                        )
+                        payload = {
+                            "game_id": game_id,
+                            "status": status,
+                            "status_text": str(g.get("gameStatusText") or status.title()).strip(),
+                            "period": int(g.get("period") or 0),
+                            "game_clock": _format_game_clock(g.get("gameClock")),
+                            "arena": arena_label or None,
+                            "attendance": int(g.get("attendance") or 0) or None,
+                            "away": _parse_team(g.get("awayTeam") or {}),
+                            "home": _parse_team(g.get("homeTeam") or {}),
+                        }
+        except Exception as exc:
+            logger.debug("NBA CDN boxscore fetch failed for %s: %s", game_id, exc)
+
+    # 2. Fallback to ESPN summary boxscore (works reliably from AWS Lambda)
+    if payload is None and game_date and home_abbr and away_abbr:
+        payload = _fetch_espn_boxscore(
+            game_id=game_id,
+            game_date=game_date,
+            home_abbr=home_abbr,
+            away_abbr=away_abbr,
+            player_id_by_norm_name=player_id_by_norm_name,
+            timeout=timeout,
+        )
+
+    if payload is None:
+        _cache_set(cache_key, "__MISS__", ttl_seconds=120.0)
+        return None
+
+    ttl = 86400.0 if payload["status"] == "final" else 45.0
     _cache_set(cache_key, payload, ttl_seconds=ttl)
     return payload

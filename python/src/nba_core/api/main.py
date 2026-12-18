@@ -10,7 +10,7 @@ import duckdb
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
-from nba_core.api.live_nba import fetch_game_boxscore, fetch_live_scoreboard
+from nba_core.api.live_nba import _norm_name, fetch_game_boxscore, fetch_live_scoreboard
 from nba_core.api.s3_sync import ensure_s3_db_synced
 from nba_core.api.schemas import (
     GameBoxScoreOut,
@@ -627,12 +627,30 @@ def create_app(db_path: Path | None = None) -> FastAPI:
     def get_scoreboard() -> ScoreboardResponse:
         conn = _conn()
         try:
-            team_colors = {
-                int(r[0]): str(r[1])
-                for r in conn.execute("SELECT team_id, primary_color FROM dim_teams").fetchall()
+            team_meta = conn.execute(
+                "SELECT team_id, abbr, primary_color FROM dim_teams"
+            ).fetchall()
+            team_colors = {int(r[0]): str(r[2]) for r in team_meta}
+            team_id_by_abbr = {str(r[1]): int(r[0]) for r in team_meta}
+
+            # Map recent/upcoming (date, home_abbr, away_abbr) -> NBA game_id so ESPN links resolve to DuckDB games
+            recent_games_rows = conn.execute(
+                """
+                SELECT CAST(g.game_date AS VARCHAR), ht.abbr, awt.abbr, g.game_id
+                FROM fact_games g
+                JOIN dim_teams ht ON ht.team_id = g.home_team_id
+                JOIN dim_teams awt ON awt.team_id = g.away_team_id
+                WHERE g.season = (SELECT MAX(season) FROM fact_games)
+                """
+            ).fetchall()
+            nba_game_lookup = {
+                (str(r[0]), str(r[1]), str(r[2])): str(r[3]) for r in recent_games_rows
             }
 
-            live = fetch_live_scoreboard()
+            live = fetch_live_scoreboard(
+                nba_game_lookup=nba_game_lookup,
+                team_id_by_abbr=team_id_by_abbr,
+            )
             if live and live["games"]:
                 games_out = [
                     ScoreboardGameOut(
@@ -660,7 +678,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 ]
                 return ScoreboardResponse(
                     game_date=live["game_date"],
-                    source="live_cdn",
+                    source=str(live.get("source") or "live_cdn"),
                     games=games_out,
                 )
 
@@ -1382,8 +1400,18 @@ def create_app(db_path: Path | None = None) -> FastAPI:
 
             game_out = _row_to_game(row)
 
-            # Live / cached NBA CDN box score (quarters + full player box scores)
-            box_raw = fetch_game_boxscore(game_id)
+            # Live / cached box score (NBA CDN primary, ESPN fallback for AWS Lambda)
+            player_name_map = {
+                _norm_name(str(r[1])): int(r[0])
+                for r in conn.execute("SELECT player_id, full_name FROM dim_players").fetchall()
+            }
+            box_raw = fetch_game_boxscore(
+                game_id,
+                game_date=game_out.game_date,
+                home_abbr=game_out.home_abbr,
+                away_abbr=game_out.away_abbr,
+                player_id_by_norm_name=player_name_map,
+            )
             boxscore_out = GameBoxScoreOut(**box_raw) if box_raw else None
             if boxscore_out and boxscore_out.status in ("live", "final"):
                 game_out.status = boxscore_out.status

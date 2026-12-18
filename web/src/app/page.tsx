@@ -60,7 +60,7 @@ export default function HomeHubPage() {
               <div className="flex items-center gap-2">
                 <Calendar className="w-4 h-4 text-red-600 dark:text-red-400" />
                 <h1 className="text-base font-extrabold tracking-tight">
-                  {scoreboard?.source === "live_cdn"
+                  {scoreboard?.source?.startsWith("live_")
                     ? "Today's NBA Scoreboard"
                     : "Featured NBA Slate"}
                 </h1>
