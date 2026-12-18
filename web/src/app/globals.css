@@ -3,27 +3,31 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --bg-canvas: #f8fafc;
+  --bg-canvas: #f3f4f6;
   --bg-surface: #ffffff;
-  --bg-subtle: #f1f5f9;
-  --border-subtle: #e2e8f0;
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --text-muted: #64748b;
-  --accent: #0f766e;
-  --accent-soft: #ccfbf1;
+  --bg-subtle: #eef0f4;
+  --border-subtle: #e2e5ec;
+  --text-primary: #111827;
+  --text-secondary: #4b5563;
+  --text-muted: #6b7280;
+  --accent: #dc2626;
+  --accent-soft: #fee2e2;
+  --ticker-bg: #111318;
+  --ticker-border: #232734;
 }
 
 .dark {
-  --bg-canvas: #090d16;
-  --bg-surface: #111827;
-  --bg-subtle: #182235;
-  --border-subtle: #1f2b42;
-  --text-primary: #f1f5f9;
-  --text-secondary: #94a3b8;
-  --text-muted: #64748b;
-  --accent: #2dd4bf;
-  --accent-soft: #134e4a;
+  --bg-canvas: #0b0e14;
+  --bg-surface: #131822;
+  --bg-subtle: #1b2230;
+  --border-subtle: #252e40;
+  --text-primary: #f8fafc;
+  --text-secondary: #9ca3af;
+  --text-muted: #6b7280;
+  --accent: #ef4444;
+  --accent-soft: #450a0a;
+  --ticker-bg: #080a0f;
+  --ticker-border: #1b2130;
 }
 
 html,
@@ -36,4 +40,16 @@ body {
 
 .num {
   font-variant-numeric: tabular-nums;
+}
+
+/* Subtle horizontal scrollbar for scoreboard ticker */
+.ticker-scroll::-webkit-scrollbar {
+  height: 4px;
+}
+.ticker-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.ticker-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.25);
+  border-radius: 9999px;
 }

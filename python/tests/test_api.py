@@ -1,4 +1,4 @@
-"""Integration tests for FastAPI endpoints against a seeded DuckDB database."""
+"""Integration tests for FiveOnFive ESPN-style FastAPI endpoints."""
 
 from __future__ import annotations
 
@@ -13,7 +13,8 @@ from nba_core.pipeline.seed import seed_database
 
 
 @pytest.fixture(scope="module")
-def client(tmp_path_factory: pytest.TempPathFactory) -> TestClient:
+def client(tmp_path_factory: pytest.TempPathFactory, monkeypatch_module: pytest.MonkeyPatch) -> TestClient:
+    monkeypatch_module.setenv("NBA_DISABLE_LIVE_CDN", "1")
     db_file: Path = tmp_path_factory.mktemp("nba_api_test") / "test.duckdb"
     seed_database(db_path=db_file, seed=11)
     run_all_models(seasons=["2025-26", "2026-27"], db_path=db_file)
@@ -21,45 +22,86 @@ def client(tmp_path_factory: pytest.TempPathFactory) -> TestClient:
     return TestClient(app)
 
 
+@pytest.fixture(scope="module")
+def monkeypatch_module() -> pytest.MonkeyPatch:
+    mp = pytest.MonkeyPatch()
+    yield mp
+    mp.undo()
+
+
 def test_health_and_meta(client: TestClient) -> None:
     r = client.get("/api/health")
     assert r.status_code == 200
     body = r.json()
     assert body["status"] == "ok"
-    assert body["counts"]["team_ratings"] == 240
+    assert body["counts"]["team_seasons"] == 60
 
     m = client.get("/api/meta")
     assert m.status_code == 200
     meta = m.json()
     assert "2025-26" in meta["seasons"]
     assert "2026-27" in meta["seasons"]
-    assert "rapm_v3" in meta["model_versions"]
-    assert "proj_v3" in meta["model_versions"]
-    assert "rapm_v2" in meta["model_versions"]
-    assert "baseline_v1" in meta["model_versions"]
     assert len(meta["teams"]) == 30
 
 
-def test_players_leaderboard_filters(client: TestClient) -> None:
-    r = client.get("/api/players", params={"season": "2025-26", "min_minutes": 500, "limit": 25})
+def test_scoreboard_and_standings_and_leaders(client: TestClient) -> None:
+    sb = client.get("/api/scoreboard")
+    assert sb.status_code == 200
+    sb_body = sb.json()
+    assert sb_body["source"] == "duckdb_fallback"
+    assert len(sb_body["games"]) > 0
+
+    st = client.get("/api/standings", params={"season": "2026-27"})
+    assert st.status_code == 200
+    st_body = st.json()
+    assert len(st_body["east"]) == 15
+    assert len(st_body["west"]) == 15
+    assert st_body["east"][0]["seed"] == 1
+    assert st_body["east"][0]["gb"] == "-"
+
+    ld = client.get("/api/leaders", params={"season": "2026-27"})
+    assert ld.status_code == 200
+    ld_body = ld.json()
+    keys = [c["key"] for c in ld_body["categories"]]
+    assert "ppg" in keys and "rpg" in keys and "apg" in keys and "ts_pct" in keys
+    assert len(ld_body["categories"][0]["leaders"]) == 5
+
+
+def test_players_stats_and_profile(client: TestClient) -> None:
+    r = client.get("/api/players", params={"season": "2025-26", "min_gp": 10, "limit": 25})
     assert r.status_code == 200
     data = r.json()
     assert data["total_count"] > 50
     assert len(data["players"]) == 25
-    # Verify descending default sort
-    impacts = [p["total_impact"] for p in data["players"]]
-    assert impacts == sorted(impacts, reverse=True)
+    ppgs = [p["ppg"] for p in data["players"]]
+    assert ppgs == sorted(ppgs, reverse=True)
+
+    first_pid = data["players"][0]["player_id"]
+    prof = client.get(f"/api/players/{first_pid}")
+    assert prof.status_code == 200
+    prof_body = prof.json()
+    assert prof_body["player_id"] == first_pid
+    assert len(prof_body["seasons"]) >= 1
+    assert prof_body["career"] is not None
 
     r_team = client.get("/api/players", params={"season": "2026-27", "team": "OKC"})
     assert r_team.status_code == 200
     assert all(p["team_abbr"] == "OKC" for p in r_team.json()["players"])
 
 
-def test_teams_and_games_and_pbp(client: TestClient) -> None:
-    t = client.get("/api/teams", params={"season": "2026-27"})
-    assert t.status_code == 200
-    assert len(t.json()["teams"]) == 30
+def test_team_detail_and_search(client: TestClient) -> None:
+    td = client.get("/api/teams/BOS", params={"season": "2026-27"})
+    assert td.status_code == 200
+    td_body = td.json()
+    assert td_body["standing"]["abbr"] == "BOS"
+    assert len(td_body["roster"]) > 5
 
+    sr = client.get("/api/search", params={"q": "Boston", "season": "2026-27"})
+    assert sr.status_code == 200
+    assert any(t["abbr"] == "BOS" for t in sr.json()["teams"])
+
+
+def test_games_pbp_lineups_and_shots(client: TestClient) -> None:
     g_sched = client.get("/api/games", params={"season": "2026-27", "status": "scheduled"})
     assert g_sched.status_code == 200
     assert len(g_sched.json()["games"]) > 0
@@ -74,8 +116,6 @@ def test_teams_and_games_and_pbp(client: TestClient) -> None:
     d_body = detail.json()
     assert len(d_body["pbp"]) > 20
 
-
-def test_lineups_and_shots(client: TestClient) -> None:
     for gsize in (2, 3, 5):
         r = client.get("/api/lineups", params={"season": "2025-26", "group_size": gsize, "min_poss": 10})
         assert r.status_code == 200

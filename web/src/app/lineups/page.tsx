@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { ArrowDown, ArrowUp, Search } from "lucide-react";
 import { useAppContext } from "@/components/AppProvider";
 import { api, fmtPct, fmtSigned } from "@/lib/api";
@@ -11,7 +12,7 @@ export default function LineupsPage() {
   const [groupSize, setGroupSize] = useState<2 | 3 | 5>(5);
   const [team, setTeam] = useState("");
   const [search, setSearch] = useState("");
-  const [minPoss, setMinPoss] = useState(season === "2025-26" ? 150 : 60);
+  const [minPoss, setMinPoss] = useState(season === "2026-27" ? 60 : 150);
   const [sortBy, setSortBy] = useState("net_rating");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [lineups, setLineups] = useState<Lineup[]>([]);
@@ -20,7 +21,7 @@ export default function LineupsPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setMinPoss(season === "2025-26" ? 150 : 60);
+    setMinPoss(season === "2026-27" ? 60 : 150);
   }, [season]);
 
   useEffect(() => {
@@ -68,13 +69,15 @@ export default function LineupsPage() {
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold tracking-tight">Lineup Combination Explorer</h1>
+          <h1 className="text-xl font-extrabold tracking-tight">
+            {season} NBA Lineup Combinations
+          </h1>
           <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-            2-man, 3-man, and 5-man unit efficiency, four factors, and possession volume ({season}).
+            2-man, 3-man, and 5-man unit efficiency, four factors, and possession volume.
           </p>
         </div>
         <div className="text-xs text-[var(--text-muted)] num">
-          Showing <span className="font-semibold text-[var(--text-primary)]">{lineups.length}</span> of{" "}
+          Showing <span className="font-bold text-[var(--text-primary)]">{lineups.length}</span> of{" "}
           {totalCount} units
         </div>
       </div>
@@ -87,9 +90,9 @@ export default function LineupsPage() {
               key={sz}
               type="button"
               onClick={() => setGroupSize(sz)}
-              className={`px-3 py-1 rounded text-xs font-medium transition-colors cursor-pointer ${
+              className={`px-3 py-1 rounded text-xs font-semibold transition-colors cursor-pointer ${
                 groupSize === sz
-                  ? "bg-teal-600 text-white dark:bg-teal-500 dark:text-slate-950"
+                  ? "bg-red-600 text-white"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
@@ -105,7 +108,7 @@ export default function LineupsPage() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter by player in lineup..."
-            className="w-full pl-8 pr-3 py-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs focus:outline-none focus:ring-2 focus:ring-teal-500/40"
+            className="w-full pl-8 pr-3 py-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs focus:outline-none focus:ring-2 focus:ring-red-500/35"
           />
         </div>
 
@@ -128,13 +131,13 @@ export default function LineupsPage() {
           <input
             type="range"
             min={0}
-            max={season === "2025-26" ? 1000 : 400}
+            max={season === "2026-27" ? 400 : 1000}
             step={25}
             value={minPoss}
             onChange={(e) => setMinPoss(Number(e.target.value))}
-            className="w-24 accent-teal-600"
+            className="w-24 accent-red-600"
           />
-          <span className="num font-medium text-[var(--text-primary)] w-10">{minPoss}</span>
+          <span className="num font-semibold text-[var(--text-primary)] w-10">{minPoss}</span>
         </label>
       </div>
 
@@ -146,7 +149,7 @@ export default function LineupsPage() {
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left">
               <thead>
-                <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
+                <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                   <th className="px-3 py-2.5">Team</th>
                   <th className="px-3 py-2.5">Lineup</th>
                   {[
@@ -167,9 +170,9 @@ export default function LineupsPage() {
                         {col.label}
                         {sortBy === col.id &&
                           (sortDir === "desc" ? (
-                            <ArrowDown className="w-3 h-3 text-teal-500" />
+                            <ArrowDown className="w-3 h-3 text-red-600 dark:text-red-400" />
                           ) : (
-                            <ArrowUp className="w-3 h-3 text-teal-500" />
+                            <ArrowUp className="w-3 h-3 text-red-600 dark:text-red-400" />
                           ))}
                       </span>
                     </th>
@@ -195,13 +198,16 @@ export default function LineupsPage() {
                   lineups.map((l) => (
                     <tr key={l.lineup_id} className="hover:bg-[var(--bg-subtle)]/55 transition-colors">
                       <td className="px-3 py-2.5 whitespace-nowrap">
-                        <span className="inline-flex items-center gap-1.5 font-semibold">
+                        <Link
+                          href={`/teams/${l.team_abbr}`}
+                          className="inline-flex items-center gap-1.5 font-bold hover:text-red-600 dark:hover:text-red-400"
+                        >
                           <span
                             className="h-2 w-2 rounded-full"
                             style={{ backgroundColor: l.team_color }}
                           />
                           {l.team_abbr}
-                        </span>
+                        </Link>
                       </td>
                       <td className="px-3 py-2.5 font-medium max-w-[360px] truncate" title={l.player_names}>
                         {l.player_names}
@@ -214,9 +220,9 @@ export default function LineupsPage() {
                       <td className="px-3 py-2.5 num">{l.def_rating.toFixed(1)}</td>
                       <td className="px-3 py-2.5 num">
                         <span
-                          className={`inline-block px-2 py-0.5 rounded font-semibold ${
+                          className={`inline-block px-2 py-0.5 rounded font-bold ${
                             l.net_rating >= 6
-                              ? "bg-teal-500/15 text-teal-700 dark:text-teal-300"
+                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
                               : l.net_rating >= 0
                                 ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
                                 : l.net_rating <= -6

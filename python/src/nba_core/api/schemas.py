@@ -1,4 +1,4 @@
-"""Pydantic response schemas for the NBA Analytics FastAPI service."""
+"""Pydantic response schemas for the FiveOnFive NBA FastAPI service."""
 
 from __future__ import annotations
 
@@ -20,62 +20,64 @@ class TeamMetaOut(BaseModel):
 class MetaResponse(BaseModel):
     seasons: list[str]
     current_season: str
-    model_versions: list[str]
     data_source: str
     last_updated: str | None
     teams: list[TeamMetaOut]
 
 
-class PlayerRatingOut(BaseModel):
-    rank: int
-    season: str
-    model_version: str
+# ---------------------------------------------------------------------------
+# Live Scoreboard
+# ---------------------------------------------------------------------------
+
+
+class ScoreboardLeaderOut(BaseModel):
     player_id: int
-    full_name: str
-    team_id: int
-    team_abbr: str
-    team_color: str
-    position: str
-    age: float | None
-    gp: int
-    minutes: float
-    mpg: float
-    off_impact: float
-    def_impact: float
-    total_impact: float
-    ewins: float
-    box_prior: float
-    on_off_component: float
-    pts_per_36: float
-    reb_per_36: float
-    ast_per_36: float
-    stl_per_36: float
-    blk_per_36: float
-    tov_per_36: float
-    ts_pct: float
-    usg_pct: float
-    fg3a_rate: float
-    pct_total: float
-    pct_off: float
-    pct_def: float
-    pct_ts: float
-    pct_usg: float
+    name: str
+    points: int
+    rebounds: int
+    assists: int
 
 
-class PlayerLeaderboardResponse(BaseModel):
-    season: str
-    model_version: str
-    total_count: int
-    players: list[PlayerRatingOut]
+class ScoreboardGameOut(BaseModel):
+    game_id: str
+    status: str  # 'live' | 'final' | 'scheduled'
+    status_text: str
+    period: int
+    game_clock: str
+    home_team_id: int
+    home_abbr: str
+    home_name: str
+    home_color: str
+    home_record: str
+    home_score: int | None
+    away_team_id: int
+    away_abbr: str
+    away_name: str
+    away_color: str
+    away_record: str
+    away_score: int | None
+    home_leader: ScoreboardLeaderOut | None = None
+    away_leader: ScoreboardLeaderOut | None = None
 
 
-class TeamRatingOut(BaseModel):
-    rank: int
-    season: str
-    model_version: str
+class ScoreboardResponse(BaseModel):
+    game_date: str
+    source: str  # 'live_cdn' | 'duckdb_fallback'
+    games: list[ScoreboardGameOut]
+
+
+# ---------------------------------------------------------------------------
+# Official Conference Standings & Team Efficiency
+# ---------------------------------------------------------------------------
+
+
+class StandingRowOut(BaseModel):
+    seed: int
     team_id: int
     abbr: str
     name: str
+    city: str
+    nickname: str
     conference: str
     division: str
     primary_color: str
@@ -84,26 +86,165 @@ class TeamRatingOut(BaseModel):
     wins: int
     losses: int
     win_pct: float
+    gb: str  # "-" for 1st, "1.5", etc.
+    home_record: str
+    away_record: str
+    conf_record: str
+    last_10: str
+    streak: str
+    ppg: float
+    oppg: float
+    diff: float
     off_rtg: float
     def_rtg: float
     net_rtg: float
-    adj_off_rtg: float
-    adj_def_rtg: float
-    adj_net_rtg: float
-    sos: float
     pace: float
-    power_rating: float
-    proj_wins: float
-    proj_losses: float
-    playoff_prob: float
 
 
-class TeamRatingsResponse(BaseModel):
+class StandingsResponse(BaseModel):
     season: str
-    model_version: str
     league_avg_off: float
     league_avg_def: float
-    teams: list[TeamRatingOut]
+    east: list[StandingRowOut]
+    west: list[StandingRowOut]
+
+
+# ---------------------------------------------------------------------------
+# League Leaders (Objective NBA Categories)
+# ---------------------------------------------------------------------------
+
+
+class LeaderEntryOut(BaseModel):
+    rank: int
+    player_id: int
+    full_name: str
+    team_abbr: str
+    team_color: str
+    position: str
+    gp: int
+    value: float
+    display_value: str
+    secondary: str
+
+
+class LeaderCategoryOut(BaseModel):
+    key: str
+    label: str
+    short_label: str
+    leaders: list[LeaderEntryOut]
+
+
+class LeadersResponse(BaseModel):
+    season: str
+    min_gp: int
+    categories: list[LeaderCategoryOut]
+
+
+# ---------------------------------------------------------------------------
+# Official Player Stats & Player Profiles
+# ---------------------------------------------------------------------------
+
+
+class PlayerStatOut(BaseModel):
+    rank: int
+    season: str
+    player_id: int
+    full_name: str
+    team_id: int
+    team_abbr: str
+    team_color: str
+    position: str
+    age: float | None
+    height: str | None
+    weight: int | None
+    gp: int
+    minutes: float
+    mpg: float
+    ppg: float
+    rpg: float
+    oreb_pg: float
+    dreb_pg: float
+    apg: float
+    spg: float
+    bpg: float
+    tov_pg: float
+    pf_pg: float
+    fgm_pg: float
+    fga_pg: float
+    fg_pct: float
+    fg3m_pg: float
+    fg3a_pg: float
+    fg3_pct: float
+    ftm_pg: float
+    fta_pg: float
+    ft_pct: float
+    ts_pct: float
+    efg_pct: float
+    usg_pct: float
+    plus_minus_pg: float
+    pts_total: int
+    reb_total: int
+    ast_total: int
+    stl_total: int
+    blk_total: int
+    fg3m_total: int
+
+
+class PlayerStatsResponse(BaseModel):
+    season: str
+    per_mode: str
+    total_count: int
+    players: list[PlayerStatOut]
+
+
+class PlayerSeasonSplitOut(BaseModel):
+    season: str
+    team_id: int
+    team_abbr: str
+    team_color: str
+    age: float | None
+    gp: int
+    mpg: float
+    ppg: float
+    rpg: float
+    apg: float
+    spg: float
+    bpg: float
+    tov_pg: float
+    fgm_pg: float
+    fga_pg: float
+    fg_pct: float
+    fg3m_pg: float
+    fg3a_pg: float
+    fg3_pct: float
+    ftm_pg: float
+    fta_pg: float
+    ft_pct: float
+    ts_pct: float
+    efg_pct: float
+    plus_minus_pg: float
+
+
+class PlayerProfileResponse(BaseModel):
+    player_id: int
+    full_name: str
+    team_id: int
+    team_abbr: str
+    team_name: str
+    team_color: str
+    team_secondary_color: str
+    position: str
+    age: float | None
+    height: str | None
+    weight: int | None
+    seasons: list[PlayerSeasonSplitOut]
+    career: PlayerSeasonSplitOut | None
+    top_lineups: list[LineupOut]
+
+
+# ---------------------------------------------------------------------------
+# Games, Live Box Scores, Play-by-Play & Game Center
+# ---------------------------------------------------------------------------
 
 
 class GamePredictionOut(BaseModel):
@@ -116,7 +257,7 @@ class GamePredictionOut(BaseModel):
     home_name: str
     home_color: str
     home_score: int | None
-    home_power: float
+    home_record: str
     home_b2b: bool
     home_rest_days: int
     away_team_id: int
@@ -124,7 +265,7 @@ class GamePredictionOut(BaseModel):
     away_name: str
     away_color: str
     away_score: int | None
-    away_power: float
+    away_record: str
     away_b2b: bool
     away_rest_days: int
     home_win_prob: float
@@ -132,12 +273,92 @@ class GamePredictionOut(BaseModel):
     pred_home_margin: float
     pred_total: float
     has_pbp: bool
+    has_shots: bool
 
 
 class GamesResponse(BaseModel):
     season: str
     total_count: int
     games: list[GamePredictionOut]
+
+
+class PeriodScoreOut(BaseModel):
+    period: int
+    period_type: str
+    score: int
+
+
+class BoxScoreTeamStatsOut(BaseModel):
+    fgm: int
+    fga: int
+    fg_pct: float
+    fg3m: int
+    fg3a: int
+    fg3_pct: float
+    ftm: int
+    fta: int
+    ft_pct: float
+    reb: int
+    oreb: int
+    dreb: int
+    ast: int
+    stl: int
+    blk: int
+    tov: int
+    pf: int
+    pts_in_paint: int
+    fast_break_pts: int
+    pts_from_tov: int
+    bench_pts: int
+    biggest_lead: int
+
+
+class BoxScorePlayerOut(BaseModel):
+    player_id: int
+    name: str
+    jersey: str
+    position: str
+    starter: bool
+    minutes: str
+    minutes_sec: int
+    pts: int
+    reb: int
+    oreb: int
+    dreb: int
+    ast: int
+    stl: int
+    blk: int
+    tov: int
+    pf: int
+    fgm: int
+    fga: int
+    fg3m: int
+    fg3a: int
+    ftm: int
+    fta: int
+    plus_minus: int
+
+
+class BoxScoreTeamOut(BaseModel):
+    team_id: int
+    abbr: str
+    name: str
+    score: int
+    periods: list[PeriodScoreOut]
+    team_stats: BoxScoreTeamStatsOut
+    players: list[BoxScorePlayerOut]
+
+
+class GameBoxScoreOut(BaseModel):
+    game_id: str
+    status: str
+    status_text: str
+    period: int
+    game_clock: str
+    arena: str | None = None
+    attendance: int | None = None
+    away: BoxScoreTeamOut
+    home: BoxScoreTeamOut
 
 
 class PbpEventOut(BaseModel):
@@ -157,7 +378,14 @@ class PbpEventOut(BaseModel):
 
 class GameDetailResponse(BaseModel):
     game: GamePredictionOut
+    boxscore: GameBoxScoreOut | None = None
     pbp: list[PbpEventOut]
+    shots: ShotChartResponse | None = None
+
+
+# ---------------------------------------------------------------------------
+# Lineups & Shot Charts
+# ---------------------------------------------------------------------------
 
 
 class LineupOut(BaseModel):
@@ -226,3 +454,45 @@ class ShotChartResponse(BaseModel):
     pps: float
     zones: list[ShotZoneSummaryOut]
     shots: list[ShotPointOut]
+
+
+# ---------------------------------------------------------------------------
+# Team Hub & Global Search
+# ---------------------------------------------------------------------------
+
+
+class TeamDetailResponse(BaseModel):
+    season: str
+    standing: StandingRowOut
+    roster: list[PlayerStatOut]
+    recent_games: list[GamePredictionOut]
+    upcoming_games: list[GamePredictionOut]
+    top_lineups: list[LineupOut]
+
+
+class SearchPlayerResult(BaseModel):
+    player_id: int
+    full_name: str
+    team_abbr: str
+    team_color: str
+    position: str
+    ppg: float
+
+
+class SearchTeamResult(BaseModel):
+    team_id: int
+    abbr: str
+    name: str
+    conference: str
+    primary_color: str
+
+
+class SearchResponse(BaseModel):
+    query: str
+    players: list[SearchPlayerResult]
+    teams: list[SearchTeamResult]
+
+
+# Resolve forward refs (PlayerProfileResponse -> LineupOut, GameDetailResponse -> ShotChartResponse)
+PlayerProfileResponse.model_rebuild()
+GameDetailResponse.model_rebuild()

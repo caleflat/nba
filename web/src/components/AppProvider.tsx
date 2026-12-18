@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useState } from "react";
-import type { MetaResponse } from "@/lib/types";
+import type { MetaResponse, ScoreboardResponse } from "@/lib/types";
 import { api } from "@/lib/api";
 
 type Theme = "light" | "dark";
@@ -11,18 +11,17 @@ interface AppContextValue {
   toggleTheme: () => void;
   season: string;
   setSeason: (s: string) => void;
-  modelVersion: string;
-  setModelVersion: (m: string) => void;
   meta: MetaResponse | null;
+  scoreboard: ScoreboardResponse | null;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setTheme] = useState<Theme>("dark");
+  const [theme, setTheme] = useState<Theme>("light");
   const [season, setSeason] = useState<string>("2026-27");
-  const [modelVersion, setModelVersion] = useState<string>("rapm_v3");
   const [meta, setMeta] = useState<MetaResponse | null>(null);
+  const [scoreboard, setScoreboard] = useState<ScoreboardResponse | null>(null);
 
   useEffect(() => {
     const saved = window.localStorage.getItem("nba-theme") as Theme | null;
@@ -44,21 +43,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (m.current_season) {
           setSeason((prev) => (m.seasons.includes(prev) ? prev : m.current_season));
         }
-        if (m.model_versions?.length) {
-          setModelVersion((prev) =>
-            m.model_versions.includes(prev)
-              ? prev
-              : m.model_versions.includes("rapm_v3")
-                ? "rapm_v3"
-                : m.model_versions.includes("rapm_v2")
-                  ? "rapm_v2"
-                  : m.model_versions[0]
-          );
-        }
       })
       .catch(() => {
         // Handled per-page if API is offline
       });
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const load = () => {
+      api
+        .getScoreboard()
+        .then((sb) => {
+          if (active) setScoreboard(sb);
+        })
+        .catch(() => {
+          // Ticker stays hidden if unavailable
+        });
+    };
+    load();
+    const timer = window.setInterval(load, 45_000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
   }, []);
 
   const toggleTheme = () => {
@@ -71,9 +79,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AppContext.Provider
-      value={{ theme, toggleTheme, season, setSeason, modelVersion, setModelVersion, meta }}
-    >
+    <AppContext.Provider value={{ theme, toggleTheme, season, setSeason, meta, scoreboard }}>
       {children}
     </AppContext.Provider>
   );

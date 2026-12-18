@@ -1,7 +1,8 @@
-"""FastAPI application serving NBA player impact, team ratings, games, lineups, shots, and PBP."""
+"""FastAPI application for FiveOnFive — NBA Live Scores, Standings, Stats, Box Scores & Shot Charts."""
 
 from __future__ import annotations
 
+from collections import defaultdict
 from pathlib import Path
 from typing import Literal
 
@@ -9,41 +10,66 @@ import duckdb
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
+from nba_core.api.live_nba import fetch_game_boxscore, fetch_live_scoreboard
 from nba_core.api.s3_sync import ensure_s3_db_synced
 from nba_core.api.schemas import (
+    GameBoxScoreOut,
     GameDetailResponse,
     GamePredictionOut,
     GamesResponse,
+    LeaderCategoryOut,
+    LeaderEntryOut,
+    LeadersResponse,
     LineupOut,
     LineupsResponse,
     MetaResponse,
     PbpEventOut,
-    PlayerLeaderboardResponse,
-    PlayerRatingOut,
+    PlayerProfileResponse,
+    PlayerSeasonSplitOut,
+    PlayerStatOut,
+    PlayerStatsResponse,
+    ScoreboardGameOut,
+    ScoreboardLeaderOut,
+    ScoreboardResponse,
+    SearchPlayerResult,
+    SearchResponse,
+    SearchTeamResult,
     ShotChartResponse,
     ShotPointOut,
     ShotZoneSummaryOut,
+    StandingRowOut,
+    StandingsResponse,
+    TeamDetailResponse,
     TeamMetaOut,
-    TeamRatingOut,
-    TeamRatingsResponse,
 )
 from nba_core.config import settings
 from nba_core.db import get_connection
 
 ALLOWED_PLAYER_SORTS = {
-    "total_impact": "r.total_impact",
-    "off_impact": "r.off_impact",
-    "def_impact": "r.def_impact",
-    "ewins": "r.ewins",
-    "minutes": "r.minutes",
-    "mpg": "r.mpg",
-    "pts_per_36": "r.pts_per_36",
-    "reb_per_36": "r.reb_per_36",
-    "ast_per_36": "r.ast_per_36",
-    "ts_pct": "r.ts_pct",
-    "usg_pct": "r.usg_pct",
-    "box_prior": "r.box_prior",
-    "on_off_component": "r.on_off_component",
+    "ppg": "s.pts / GREATEST(s.gp, 1)",
+    "rpg": "s.reb / GREATEST(s.gp, 1)",
+    "apg": "s.ast / GREATEST(s.gp, 1)",
+    "spg": "s.stl / GREATEST(s.gp, 1)",
+    "bpg": "s.blk / GREATEST(s.gp, 1)",
+    "tov_pg": "s.tov / GREATEST(s.gp, 1)",
+    "mpg": "s.minutes / GREATEST(s.gp, 1)",
+    "minutes": "s.minutes",
+    "gp": "s.gp",
+    "fgm_pg": "s.fgm / GREATEST(s.gp, 1)",
+    "fga_pg": "s.fga / GREATEST(s.gp, 1)",
+    "fg_pct": "CASE WHEN s.fga > 0 THEN s.fgm / s.fga ELSE 0.0 END",
+    "fg3m_pg": "s.fg3m / GREATEST(s.gp, 1)",
+    "fg3a_pg": "s.fg3a / GREATEST(s.gp, 1)",
+    "fg3_pct": "CASE WHEN s.fg3a > 0 THEN s.fg3m / s.fg3a ELSE 0.0 END",
+    "ft_pct": "CASE WHEN s.fta > 0 THEN s.ftm / s.fta ELSE 0.0 END",
+    "ts_pct": "COALESCE(s.ts_pct, 0.0)",
+    "efg_pct": "COALESCE(s.efg_pct, 0.0)",
+    "usg_pct": "COALESCE(s.usg_pct, 0.0)",
+    "plus_minus_pg": "s.plus_minus / GREATEST(s.gp, 1)",
+    "pts_total": "s.pts",
+    "reb_total": "s.reb",
+    "ast_total": "s.ast",
+    "fg3m_total": "s.fg3m",
 }
 
 ALLOWED_LINEUP_SORTS = {
@@ -57,11 +83,449 @@ ALLOWED_LINEUP_SORTS = {
 }
 
 
+def _compute_standings(conn: duckdb.DuckDBPyConnection, season: str) -> StandingsResponse:
+    """Compute official NBA East/West standings (W-L, PCT, GB, Home/Away, Conf, L10, Streak, Ratings)."""
+    team_rows = conn.execute(
+        """
+        SELECT
+            t.team_id, t.abbr, t.name, t.city, t.nickname,
+            t.conference, t.division, t.primary_color, t.secondary_color,
+            COALESCE(ts.gp, 0), COALESCE(ts.wins, 0), COALESCE(ts.losses, 0),
+            COALESCE(ts.pts_per_game, 0.0), COALESCE(ts.opp_pts_per_game, 0.0),
+            COALESCE(ts.off_rating, 114.0), COALESCE(ts.def_rating, 114.0),
+            COALESCE(ts.net_rating, 0.0), COALESCE(ts.pace, 99.0)
+        FROM dim_teams t
+        LEFT JOIN fact_team_season_stats ts
+            ON ts.team_id = t.team_id AND ts.season = ?
+        """,
+        [season],
+    ).fetchall()
+
+    conf_by_id = {int(r[0]): str(r[5]) for r in team_rows}
+
+    # Gather completed games for the season in chronological order for splits, L10, and streak
+    game_rows = conn.execute(
+        """
+        SELECT game_date, game_id, home_team_id, away_team_id, home_score, away_score
+        FROM fact_games
+        WHERE season = ? AND status = 'final'
+          AND home_score IS NOT NULL AND away_score IS NOT NULL
+        ORDER BY game_date ASC, game_id ASC
+        """,
+        [season],
+    ).fetchall()
+
+    splits: dict[int, dict[str, list | int]] = defaultdict(
+        lambda: {
+            "hw": 0,
+            "hl": 0,
+            "aw": 0,
+            "al": 0,
+            "cw": 0,
+            "cl": 0,
+            "results": [],
+        }
+    )
+
+    for _, _, h_tid, a_tid, h_sc, a_sc in game_rows:
+        h_id = int(h_tid)
+        a_id = int(a_tid)
+        h_won = int(h_sc) > int(a_sc)
+        same_conf = conf_by_id.get(h_id) == conf_by_id.get(a_id)
+
+        if h_won:
+            splits[h_id]["hw"] = int(splits[h_id]["hw"]) + 1
+            splits[a_id]["al"] = int(splits[a_id]["al"]) + 1
+            splits[h_id]["results"].append("W")
+            splits[a_id]["results"].append("L")
+            if same_conf:
+                splits[h_id]["cw"] = int(splits[h_id]["cw"]) + 1
+                splits[a_id]["cl"] = int(splits[a_id]["cl"]) + 1
+        else:
+            splits[h_id]["hl"] = int(splits[h_id]["hl"]) + 1
+            splits[a_id]["aw"] = int(splits[a_id]["aw"]) + 1
+            splits[h_id]["results"].append("L")
+            splits[a_id]["results"].append("W")
+            if same_conf:
+                splits[h_id]["cl"] = int(splits[h_id]["cl"]) + 1
+                splits[a_id]["cw"] = int(splits[a_id]["cw"]) + 1
+
+    def _streak(results: list[str]) -> str:
+        if not results:
+            return "-"
+        last = results[-1]
+        cnt = 0
+        for r in reversed(results):
+            if r == last:
+                cnt += 1
+            else:
+                break
+        return f"{last}{cnt}"
+
+    def _l10(results: list[str]) -> str:
+        if not results:
+            return "0-0"
+        tail = results[-10:]
+        w = sum(1 for r in tail if r == "W")
+        return f"{w}-{len(tail) - w}"
+
+    raw_rows: list[dict] = []
+    offs: list[float] = []
+    defs: list[float] = []
+    for r in team_rows:
+        tid = int(r[0])
+        gp = int(r[9])
+        wins = int(r[10])
+        losses = int(r[11])
+        win_pct = wins / max(1, wins + losses)
+        ppg = float(r[12])
+        oppg = float(r[13])
+        off_rtg = float(r[14])
+        def_rtg = float(r[15])
+        net_rtg = float(r[16])
+        pace = float(r[17])
+        if gp > 0:
+            offs.append(off_rtg)
+            defs.append(def_rtg)
+        sp = splits[tid]
+        results = sp["results"]
+        raw_rows.append(
+            {
+                "team_id": tid,
+                "abbr": str(r[1]),
+                "name": str(r[2]),
+                "city": str(r[3]),
+                "nickname": str(r[4]),
+                "conference": str(r[5]),
+                "division": str(r[6]),
+                "primary_color": str(r[7]),
+                "secondary_color": str(r[8]),
+                "gp": gp,
+                "wins": wins,
+                "losses": losses,
+                "win_pct": round(win_pct, 3),
+                "home_record": f"{sp['hw']}-{sp['hl']}",
+                "away_record": f"{sp['aw']}-{sp['al']}",
+                "conf_record": f"{sp['cw']}-{sp['cl']}",
+                "last_10": _l10(results),
+                "streak": _streak(results),
+                "ppg": round(ppg, 1),
+                "oppg": round(oppg, 1),
+                "diff": round(ppg - oppg, 1),
+                "off_rtg": round(off_rtg, 1),
+                "def_rtg": round(def_rtg, 1),
+                "net_rtg": round(net_rtg, 1),
+                "pace": round(pace, 1),
+            }
+        )
+
+    def _rank_conf(conf_name: str) -> list[StandingRowOut]:
+        items = [x for x in raw_rows if x["conference"].lower() == conf_name.lower()]
+        items.sort(key=lambda x: (-x["win_pct"], -x["wins"], -x["diff"], x["abbr"]))
+        if not items:
+            return []
+        lead_w = items[0]["wins"]
+        lead_l = items[0]["losses"]
+        out: list[StandingRowOut] = []
+        for idx, item in enumerate(items, start=1):
+            gb_val = ((lead_w - item["wins"]) + (item["losses"] - lead_l)) / 2.0
+            if gb_val <= 0.0:
+                gb_str = "-"
+            elif gb_val == int(gb_val):
+                gb_str = str(int(gb_val))
+            else:
+                gb_str = f"{gb_val:.1f}"
+            out.append(StandingRowOut(seed=idx, gb=gb_str, **item))
+        return out
+
+    lg_off = round(sum(offs) / len(offs), 1) if offs else 114.0
+    lg_def = round(sum(defs) / len(defs), 1) if defs else 114.0
+    return StandingsResponse(
+        season=season,
+        league_avg_off=lg_off,
+        league_avg_def=lg_def,
+        east=_rank_conf("East"),
+        west=_rank_conf("West"),
+    )
+
+
+def _row_to_player_stat(r: tuple, rank: int, per_mode: str = "per_game") -> PlayerStatOut:
+    gp = max(1, int(r[9]))
+    minutes = float(r[10])
+    scale = (
+        1.0 / gp
+        if per_mode == "per_game"
+        else (36.0 / max(1.0, minutes) if per_mode == "per_36" else 1.0)
+    )
+    pts = float(r[11])
+    reb = float(r[12])
+    oreb = float(r[13])
+    dreb = float(r[14])
+    ast = float(r[15])
+    stl = float(r[16])
+    blk = float(r[17])
+    tov = float(r[18])
+    pf = float(r[19])
+    fgm = float(r[20])
+    fga = float(r[21])
+    fg3m = float(r[22])
+    fg3a = float(r[23])
+    ftm = float(r[24])
+    fta = float(r[25])
+    pm = float(r[26])
+    ts = float(r[27]) if r[27] is not None else (pts / max(1.0, 2.0 * (fga + 0.44 * fta)))
+    efg = float(r[28]) if r[28] is not None else ((fgm + 0.5 * fg3m) / max(1.0, fga))
+    usg = float(r[29]) if r[29] is not None else 0.0
+
+    return PlayerStatOut(
+        rank=rank,
+        season=str(r[0]),
+        player_id=int(r[1]),
+        full_name=str(r[2]),
+        team_id=int(r[3]),
+        team_abbr=str(r[4]),
+        team_color=str(r[5]),
+        position=str(r[6] or "G-F"),
+        age=round(float(r[7]), 1) if r[7] is not None else None,
+        height=str(r[8]) if r[8] else None,
+        weight=int(r[30]) if r[30] is not None else None,
+        gp=int(r[9]),
+        minutes=round(minutes, 1),
+        mpg=round(minutes / gp, 1),
+        ppg=round(pts * scale, 1),
+        rpg=round(reb * scale, 1),
+        oreb_pg=round(oreb * scale, 1),
+        dreb_pg=round(dreb * scale, 1),
+        apg=round(ast * scale, 1),
+        spg=round(stl * scale, 1),
+        bpg=round(blk * scale, 1),
+        tov_pg=round(tov * scale, 1),
+        pf_pg=round(pf * scale, 1),
+        fgm_pg=round(fgm * scale, 1),
+        fga_pg=round(fga * scale, 1),
+        fg_pct=round(fgm / fga, 4) if fga > 0 else 0.0,
+        fg3m_pg=round(fg3m * scale, 1),
+        fg3a_pg=round(fg3a * scale, 1),
+        fg3_pct=round(fg3m / fg3a, 4) if fg3a > 0 else 0.0,
+        ftm_pg=round(ftm * scale, 1),
+        fta_pg=round(fta * scale, 1),
+        ft_pct=round(ftm / fta, 4) if fta > 0 else 0.0,
+        ts_pct=round(ts, 4),
+        efg_pct=round(efg, 4),
+        usg_pct=round(usg, 4),
+        plus_minus_pg=round(pm / gp, 1),
+        pts_total=int(round(pts)),
+        reb_total=int(round(reb)),
+        ast_total=int(round(ast)),
+        stl_total=int(round(stl)),
+        blk_total=int(round(blk)),
+        fg3m_total=int(round(fg3m)),
+    )
+
+
+def _query_shots(
+    conn: duckdb.DuckDBPyConnection,
+    *,
+    season: str,
+    player_id: int | None = None,
+    team: str | None = None,
+    game_id: str | None = None,
+    period: int | None = None,
+    limit: int = 1500,
+) -> ShotChartResponse:
+    where = ["s.season = ?"]
+    params: list = [season]
+    if player_id is not None:
+        where.append("s.player_id = ?")
+        params.append(player_id)
+    if team:
+        where.append("t.abbr = ?")
+        params.append(team.upper())
+    if game_id:
+        where.append("s.game_id = ?")
+        params.append(game_id)
+    if period is not None:
+        where.append("s.period = ?")
+        params.append(period)
+
+    where_sql = " AND ".join(where)
+
+    lg_zone_rows = conn.execute(
+        """
+        SELECT shot_zone_basic, AVG(CASE WHEN shot_made THEN 1.0 ELSE 0.0 END)
+        FROM fact_shots
+        WHERE season = ?
+        GROUP BY shot_zone_basic
+        """,
+        [season],
+    ).fetchall()
+    lg_zone_fg = {str(r[0]): float(r[1]) for r in lg_zone_rows}
+
+    summary_row = conn.execute(
+        f"""
+        SELECT
+            COUNT(*) AS fga,
+            COALESCE(SUM(CASE WHEN s.shot_made THEN 1 ELSE 0 END), 0) AS fgm,
+            COALESCE(SUM(CASE WHEN s.shot_made AND s.shot_value = 3 THEN 1 ELSE 0 END), 0) AS fg3m,
+            COALESCE(SUM(CASE WHEN s.shot_made THEN s.shot_value ELSE 0 END), 0) AS pts
+        FROM fact_shots s
+        JOIN dim_teams t ON t.team_id = s.team_id
+        WHERE {where_sql}
+        """,
+        params,
+    ).fetchone()
+
+    total_fga = int(summary_row[0])
+    total_fgm = int(summary_row[1])
+    total_fg3m = int(summary_row[2])
+    total_pts = int(summary_row[3])
+    fg_pct = total_fgm / total_fga if total_fga > 0 else 0.0
+    efg_pct = (total_fgm + 0.5 * total_fg3m) / total_fga if total_fga > 0 else 0.0
+    pps = total_pts / total_fga if total_fga > 0 else 0.0
+
+    zone_rows = conn.execute(
+        f"""
+        SELECT
+            s.shot_zone_basic,
+            COUNT(*) AS fga,
+            SUM(CASE WHEN s.shot_made THEN 1 ELSE 0 END) AS fgm,
+            SUM(CASE WHEN s.shot_made THEN s.shot_value ELSE 0 END) AS pts
+        FROM fact_shots s
+        JOIN dim_teams t ON t.team_id = s.team_id
+        WHERE {where_sql}
+        GROUP BY s.shot_zone_basic
+        ORDER BY fga DESC
+        """,
+        params,
+    ).fetchall()
+
+    zones = []
+    for z_name, z_fga, z_fgm, z_pts in zone_rows:
+        z_fga_i = int(z_fga)
+        z_fgm_i = int(z_fgm)
+        z_fg = z_fgm_i / max(1, z_fga_i)
+        lg_fg = lg_zone_fg.get(str(z_name), z_fg)
+        zones.append(
+            ShotZoneSummaryOut(
+                zone=str(z_name),
+                fga=z_fga_i,
+                fgm=z_fgm_i,
+                fg_pct=round(z_fg, 4),
+                league_fg_pct=round(lg_fg, 4),
+                diff_vs_league=round(z_fg - lg_fg, 4),
+                pps=round(float(z_pts) / max(1, z_fga_i), 3),
+                freq=round(z_fga_i / max(1, total_fga), 4),
+            )
+        )
+
+    shot_rows = conn.execute(
+        f"""
+        SELECT
+            s.shot_id, s.player_id, s.player_name, t.abbr,
+            s.period, s.shot_zone_basic, s.shot_zone_area,
+            s.shot_distance, s.loc_x, s.loc_y,
+            s.shot_made, s.shot_value, s.action_type
+        FROM fact_shots s
+        JOIN dim_teams t ON t.team_id = s.team_id
+        WHERE {where_sql}
+        ORDER BY s.game_date DESC, s.shot_id
+        LIMIT ?
+        """,
+        [*params, limit],
+    ).fetchall()
+
+    shots = [
+        ShotPointOut(
+            shot_id=str(r[0]),
+            player_id=int(r[1]),
+            player_name=str(r[2]),
+            team_abbr=str(r[3]),
+            period=int(r[4]),
+            shot_zone_basic=str(r[5]),
+            shot_zone_area=str(r[6]),
+            shot_distance=float(r[7]),
+            loc_x=float(r[8]),
+            loc_y=float(r[9]),
+            shot_made=bool(r[10]),
+            shot_value=int(r[11]),
+            action_type=str(r[12]) if r[12] else None,
+        )
+        for r in shot_rows
+    ]
+
+    return ShotChartResponse(
+        season=season,
+        total_fga=total_fga,
+        total_fgm=total_fgm,
+        fg_pct=round(fg_pct, 4),
+        efg_pct=round(efg_pct, 4),
+        pps=round(pps, 3),
+        zones=zones,
+        shots=shots,
+    )
+
+
+def _row_to_game(r: tuple) -> GamePredictionOut:
+    return GamePredictionOut(
+        game_id=str(r[0]),
+        season=str(r[1]),
+        game_date=str(r[2]),
+        status=str(r[3]),
+        home_team_id=int(r[4]),
+        home_abbr=str(r[5]),
+        home_name=str(r[6]),
+        home_color=str(r[7]),
+        home_score=int(r[8]) if r[8] is not None else None,
+        home_record=str(r[9]),
+        home_b2b=bool(r[10]),
+        home_rest_days=int(r[11]),
+        away_team_id=int(r[12]),
+        away_abbr=str(r[13]),
+        away_name=str(r[14]),
+        away_color=str(r[15]),
+        away_score=int(r[16]) if r[16] is not None else None,
+        away_record=str(r[17]),
+        away_b2b=bool(r[18]),
+        away_rest_days=int(r[19]),
+        home_win_prob=float(r[20]),
+        away_win_prob=float(r[21]),
+        pred_home_margin=float(r[22]),
+        pred_total=float(r[23]),
+        has_pbp=bool(r[24]),
+        has_shots=bool(r[25]),
+    )
+
+
+def _row_to_lineup(r: tuple) -> LineupOut:
+    return LineupOut(
+        season=str(r[0]),
+        group_size=int(r[1]),
+        lineup_id=str(r[2]),
+        team_id=int(r[3]),
+        team_abbr=str(r[4]),
+        team_color=str(r[5]),
+        player_ids=[int(x) for x in str(r[6]).split(",") if x.isdigit()],
+        player_names=str(r[7]),
+        gp=int(r[8]),
+        minutes=float(r[9]),
+        possessions=float(r[10]),
+        off_rating=float(r[11]),
+        def_rating=float(r[12]),
+        net_rating=float(r[13]),
+        efg_pct=float(r[14]) if r[14] is not None else None,
+        ts_pct=float(r[15]) if r[15] is not None else None,
+        tov_pct=float(r[16]) if r[16] is not None else None,
+        oreb_pct=float(r[17]) if r[17] is not None else None,
+        pace=float(r[18]) if r[18] is not None else None,
+        plus_minus=float(r[19]) if r[19] is not None else None,
+    )
+
+
 def create_app(db_path: Path | None = None) -> FastAPI:
     app = FastAPI(
-        title="NBA Analytics API",
-        version="0.1.0",
-        description="Local-first NBA analytics API backed by DuckDB & Parquet.",
+        title="FiveOnFive NBA API",
+        version="2.0.0",
+        description="Live NBA scoreboard, official standings, player stats, box scores, and shot charts backed by DuckDB & NBA CDN.",
     )
 
     app.add_middleware(
@@ -94,8 +558,8 @@ def create_app(db_path: Path | None = None) -> FastAPI:
         if not target.exists():
             return {"status": "degraded", "db_exists": False}
         with get_connection(target, read_only=True) as conn:
-            players = conn.execute("SELECT COUNT(*) FROM mart_player_ratings").fetchone()[0]
-            teams = conn.execute("SELECT COUNT(*) FROM mart_team_ratings").fetchone()[0]
+            players = conn.execute("SELECT COUNT(*) FROM fact_player_season_stats").fetchone()[0]
+            teams = conn.execute("SELECT COUNT(*) FROM fact_team_season_stats").fetchone()[0]
             games = conn.execute("SELECT COUNT(*) FROM fact_games").fetchone()[0]
             shots = conn.execute("SELECT COUNT(*) FROM fact_shots").fetchone()[0]
             lineups = conn.execute("SELECT COUNT(*) FROM fact_lineups").fetchone()[0]
@@ -103,8 +567,8 @@ def create_app(db_path: Path | None = None) -> FastAPI:
             "status": "ok",
             "db_exists": True,
             "counts": {
-                "player_ratings": players,
-                "team_ratings": teams,
+                "player_seasons": players,
+                "team_seasons": teams,
                 "games": games,
                 "shots": shots,
                 "lineups": lineups,
@@ -118,13 +582,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
             seasons = [
                 str(r[0])
                 for r in conn.execute(
-                    "SELECT DISTINCT season FROM mart_team_ratings ORDER BY season DESC"
-                ).fetchall()
-            ]
-            models = [
-                str(r[0])
-                for r in conn.execute(
-                    "SELECT DISTINCT model_version FROM mart_player_ratings ORDER BY model_version"
+                    "SELECT DISTINCT season FROM fact_team_season_stats ORDER BY season DESC"
                 ).fetchall()
             ]
             run_row = conn.execute(
@@ -145,7 +603,6 @@ def create_app(db_path: Path | None = None) -> FastAPI:
             return MetaResponse(
                 seasons=seasons or settings.default_seasons,
                 current_season=seasons[0] if seasons else settings.current_season,
-                model_versions=models or [settings.default_model_version],
                 data_source=str(run_row[0]) if run_row else "unknown",
                 last_updated=str(run_row[1]) if run_row and run_row[1] else None,
                 teams=[
@@ -166,30 +623,341 @@ def create_app(db_path: Path | None = None) -> FastAPI:
         finally:
             conn.close()
 
-    @app.get("/api/players", response_model=PlayerLeaderboardResponse)
+    @app.get("/api/scoreboard", response_model=ScoreboardResponse)
+    def get_scoreboard() -> ScoreboardResponse:
+        conn = _conn()
+        try:
+            team_colors = {
+                int(r[0]): str(r[1])
+                for r in conn.execute("SELECT team_id, primary_color FROM dim_teams").fetchall()
+            }
+
+            live = fetch_live_scoreboard()
+            if live and live["games"]:
+                games_out = [
+                    ScoreboardGameOut(
+                        game_id=g["game_id"],
+                        status=g["status"],
+                        status_text=g["status_text"],
+                        period=g["period"],
+                        game_clock=g["game_clock"],
+                        home_team_id=g["home_team_id"],
+                        home_abbr=g["home_abbr"],
+                        home_name=g["home_name"],
+                        home_color=team_colors.get(g["home_team_id"], "#64748b"),
+                        home_record=g["home_record"],
+                        home_score=g["home_score"],
+                        away_team_id=g["away_team_id"],
+                        away_abbr=g["away_abbr"],
+                        away_name=g["away_name"],
+                        away_color=team_colors.get(g["away_team_id"], "#64748b"),
+                        away_record=g["away_record"],
+                        away_score=g["away_score"],
+                        home_leader=ScoreboardLeaderOut(**g["home_leader"]) if g["home_leader"] else None,
+                        away_leader=ScoreboardLeaderOut(**g["away_leader"]) if g["away_leader"] else None,
+                    )
+                    for g in live["games"]
+                ]
+                return ScoreboardResponse(
+                    game_date=live["game_date"],
+                    source="live_cdn",
+                    games=games_out,
+                )
+
+            # Fallback to nearest active date in DuckDB so the ticker is always populated
+            date_row = conn.execute(
+                """
+                SELECT CAST(game_date AS VARCHAR)
+                FROM fact_games
+                WHERE season = (SELECT MAX(season) FROM fact_games)
+                ORDER BY ABS(DATE_DIFF('day', game_date, CURRENT_DATE)) ASC, game_date DESC
+                LIMIT 1
+                """
+            ).fetchone()
+            target_date = str(date_row[0]) if date_row else ""
+            if not target_date:
+                return ScoreboardResponse(game_date="", source="duckdb_fallback", games=[])
+
+            rows = conn.execute(
+                """
+                SELECT
+                    g.game_id, g.status,
+                    g.home_team_id, ht.abbr, ht.name, ht.primary_color,
+                    COALESCE(CAST(hts.wins AS VARCHAR) || '-' || CAST(hts.losses AS VARCHAR), '0-0'),
+                    g.home_score,
+                    g.away_team_id, awt.abbr, awt.name, awt.primary_color,
+                    COALESCE(CAST(ats.wins AS VARCHAR) || '-' || CAST(ats.losses AS VARCHAR), '0-0'),
+                    g.away_score
+                FROM fact_games g
+                JOIN dim_teams ht ON ht.team_id = g.home_team_id
+                JOIN dim_teams awt ON awt.team_id = g.away_team_id
+                LEFT JOIN fact_team_season_stats hts ON hts.team_id = g.home_team_id AND hts.season = g.season
+                LEFT JOIN fact_team_season_stats ats ON ats.team_id = g.away_team_id AND ats.season = g.season
+                WHERE CAST(g.game_date AS VARCHAR) = ?
+                ORDER BY g.game_id ASC
+                """,
+                [target_date],
+            ).fetchall()
+
+            return ScoreboardResponse(
+                game_date=target_date,
+                source="duckdb_fallback",
+                games=[
+                    ScoreboardGameOut(
+                        game_id=str(r[0]),
+                        status=str(r[1]),
+                        status_text="Final" if r[1] == "final" else target_date,
+                        period=4 if r[1] == "final" else 0,
+                        game_clock="",
+                        home_team_id=int(r[2]),
+                        home_abbr=str(r[3]),
+                        home_name=str(r[4]),
+                        home_color=str(r[5]),
+                        home_record=str(r[6]),
+                        home_score=int(r[7]) if r[7] is not None else None,
+                        away_team_id=int(r[8]),
+                        away_abbr=str(r[9]),
+                        away_name=str(r[10]),
+                        away_color=str(r[11]),
+                        away_record=str(r[12]),
+                        away_score=int(r[13]) if r[13] is not None else None,
+                    )
+                    for r in rows
+                ],
+            )
+        finally:
+            conn.close()
+
+    @app.get("/api/standings", response_model=StandingsResponse)
+    def get_standings(
+        season: str = Query(default=settings.current_season),
+    ) -> StandingsResponse:
+        conn = _conn()
+        try:
+            return _compute_standings(conn, season)
+        finally:
+            conn.close()
+
+    @app.get("/api/leaders", response_model=LeadersResponse)
+    def get_leaders(
+        season: str = Query(default=settings.current_season),
+    ) -> LeadersResponse:
+        conn = _conn()
+        try:
+            max_gp_row = conn.execute(
+                "SELECT COALESCE(MAX(gp), 20) FROM fact_team_season_stats WHERE season = ?",
+                [season],
+            ).fetchone()
+            max_team_gp = int(max_gp_row[0]) if max_gp_row else 20
+            min_gp = max(3, int(round(max_team_gp * 0.55)))
+
+            rows = conn.execute(
+                """
+                SELECT
+                    s.player_id, p.full_name, t.abbr, t.primary_color,
+                    COALESCE(s.position, p.position, 'G-F'),
+                    s.gp, s.minutes, s.pts, s.reb, s.ast, s.stl, s.blk,
+                    s.fgm, s.fga, s.fg3m, s.fg3a, s.ftm, s.fta,
+                    COALESCE(s.ts_pct, 0.0)
+                FROM fact_player_season_stats s
+                JOIN dim_players p ON p.player_id = s.player_id
+                JOIN dim_teams t ON t.team_id = s.team_id
+                WHERE s.season = ? AND s.gp >= ?
+                """,
+                [season, min_gp],
+            ).fetchall()
+
+            # Fallback if min_gp is too strict for small sample
+            if len(rows) < 5:
+                min_gp = 1
+                rows = conn.execute(
+                    """
+                    SELECT
+                        s.player_id, p.full_name, t.abbr, t.primary_color,
+                        COALESCE(s.position, p.position, 'G-F'),
+                        s.gp, s.minutes, s.pts, s.reb, s.ast, s.stl, s.blk,
+                        s.fgm, s.fga, s.fg3m, s.fg3a, s.ftm, s.fta,
+                        COALESCE(s.ts_pct, 0.0)
+                    FROM fact_player_season_stats s
+                    JOIN dim_players p ON p.player_id = s.player_id
+                    JOIN dim_teams t ON t.team_id = s.team_id
+                    WHERE s.season = ? AND s.gp >= 1
+                    """,
+                    [season],
+                ).fetchall()
+
+            parsed = []
+            for r in rows:
+                gp = max(1, int(r[5]))
+                fgm, fga = float(r[12]), float(r[13])
+                fg3m, fg3a = float(r[14]), float(r[15])
+                pts = float(r[7])
+                parsed.append(
+                    {
+                        "player_id": int(r[0]),
+                        "full_name": str(r[1]),
+                        "team_abbr": str(r[2]),
+                        "team_color": str(r[3]),
+                        "position": str(r[4]),
+                        "gp": gp,
+                        "ppg": pts / gp,
+                        "rpg": float(r[8]) / gp,
+                        "apg": float(r[9]) / gp,
+                        "spg": float(r[10]) / gp,
+                        "bpg": float(r[11]) / gp,
+                        "fg3m_pg": fg3m / gp,
+                        "fga_pg": fga / gp,
+                        "fg_pct": fgm / fga if fga > 0 else 0.0,
+                        "fg3_pct": fg3m / fg3a if fg3a > 0 else 0.0,
+                        "ts_pct": float(r[18]),
+                    }
+                )
+
+            def _top(
+                items: list[dict],
+                key: str,
+                fmt_fn,
+                sec_fn,
+            ) -> list[LeaderEntryOut]:
+                ordered = sorted(items, key=lambda x: (-x[key], -x["gp"]))[:5]
+                return [
+                    LeaderEntryOut(
+                        rank=i,
+                        player_id=x["player_id"],
+                        full_name=x["full_name"],
+                        team_abbr=x["team_abbr"],
+                        team_color=x["team_color"],
+                        position=x["position"],
+                        gp=x["gp"],
+                        value=round(x[key], 4),
+                        display_value=fmt_fn(x[key]),
+                        secondary=sec_fn(x),
+                    )
+                    for i, x in enumerate(ordered, start=1)
+                ]
+
+            fg_qual = [x for x in parsed if x["fga_pg"] >= 4.0] or parsed
+            ts_qual = [x for x in parsed if x["ppg"] >= 10.0] or parsed
+
+            categories = [
+                LeaderCategoryOut(
+                    key="ppg",
+                    label="Points Per Game",
+                    short_label="PPG",
+                    leaders=_top(
+                        parsed,
+                        "ppg",
+                        lambda v: f"{v:.1f}",
+                        lambda x: f"{x['fg_pct'] * 100:.1f}% FG",
+                    ),
+                ),
+                LeaderCategoryOut(
+                    key="rpg",
+                    label="Rebounds Per Game",
+                    short_label="RPG",
+                    leaders=_top(
+                        parsed,
+                        "rpg",
+                        lambda v: f"{v:.1f}",
+                        lambda x: f"{x['ppg']:.1f} PPG",
+                    ),
+                ),
+                LeaderCategoryOut(
+                    key="apg",
+                    label="Assists Per Game",
+                    short_label="APG",
+                    leaders=_top(
+                        parsed,
+                        "apg",
+                        lambda v: f"{v:.1f}",
+                        lambda x: f"{x['ppg']:.1f} PPG",
+                    ),
+                ),
+                LeaderCategoryOut(
+                    key="spg",
+                    label="Steals Per Game",
+                    short_label="SPG",
+                    leaders=_top(
+                        parsed,
+                        "spg",
+                        lambda v: f"{v:.1f}",
+                        lambda x: f"{x['gp']} GP",
+                    ),
+                ),
+                LeaderCategoryOut(
+                    key="bpg",
+                    label="Blocks Per Game",
+                    short_label="BPG",
+                    leaders=_top(
+                        parsed,
+                        "bpg",
+                        lambda v: f"{v:.1f}",
+                        lambda x: f"{x['rpg']:.1f} RPG",
+                    ),
+                ),
+                LeaderCategoryOut(
+                    key="fg3m_pg",
+                    label="3-Pointers Made / G",
+                    short_label="3PM",
+                    leaders=_top(
+                        parsed,
+                        "fg3m_pg",
+                        lambda v: f"{v:.1f}",
+                        lambda x: f"{x['fg3_pct'] * 100:.1f}% 3P",
+                    ),
+                ),
+                LeaderCategoryOut(
+                    key="fg_pct",
+                    label="Field Goal %",
+                    short_label="FG%",
+                    leaders=_top(
+                        fg_qual,
+                        "fg_pct",
+                        lambda v: f"{v * 100:.1f}%",
+                        lambda x: f"{x['ppg']:.1f} PPG",
+                    ),
+                ),
+                LeaderCategoryOut(
+                    key="ts_pct",
+                    label="True Shooting %",
+                    short_label="TS%",
+                    leaders=_top(
+                        ts_qual,
+                        "ts_pct",
+                        lambda v: f"{v * 100:.1f}%",
+                        lambda x: f"{x['ppg']:.1f} PPG",
+                    ),
+                ),
+            ]
+            return LeadersResponse(season=season, min_gp=min_gp, categories=categories)
+        finally:
+            conn.close()
+
+    @app.get("/api/players", response_model=PlayerStatsResponse)
     def get_players(
         season: str = Query(default=settings.current_season),
-        model_version: str = Query(default=settings.default_model_version),
-        team: str | None = Query(default=None, description="Team abbreviation, e.g. OKC"),
+        per_mode: Literal["per_game", "totals", "per_36"] = Query(default="per_game"),
+        team: str | None = Query(default=None, description="Team abbreviation, e.g. BOS"),
         position: str | None = Query(default=None, description="Position filter: G, F, C"),
+        min_gp: int = Query(default=1, ge=0),
         min_minutes: float = Query(default=0.0, ge=0.0),
         search: str | None = Query(default=None),
-        sort_by: str = Query(default="total_impact"),
+        sort_by: str = Query(default="ppg"),
         sort_dir: Literal["asc", "desc"] = Query(default="desc"),
         limit: int = Query(default=100, ge=1, le=600),
         offset: int = Query(default=0, ge=0),
-    ) -> PlayerLeaderboardResponse:
-        sort_col = ALLOWED_PLAYER_SORTS.get(sort_by, "r.total_impact")
+    ) -> PlayerStatsResponse:
+        sort_col = ALLOWED_PLAYER_SORTS.get(sort_by, ALLOWED_PLAYER_SORTS["ppg"])
         direction = "ASC" if sort_dir == "asc" else "DESC"
 
-        where = ["r.season = ?", "r.model_version = ?", "r.minutes >= ?"]
-        params: list = [season, model_version, min_minutes]
+        where = ["s.season = ?", "s.gp >= ?", "s.minutes >= ?"]
+        params: list = [season, min_gp, min_minutes]
 
         if team:
             where.append("t.abbr = ?")
             params.append(team.upper())
         if position and position.upper() != "ALL":
-            where.append("r.position LIKE ?")
+            where.append("COALESCE(s.position, p.position, '') LIKE ?")
             params.append(f"%{position.upper()}%")
         if search:
             where.append("LOWER(p.full_name) LIKE ?")
@@ -202,9 +970,9 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 conn.execute(
                     f"""
                     SELECT COUNT(*)
-                    FROM mart_player_ratings r
-                    JOIN dim_players p ON p.player_id = r.player_id
-                    JOIN dim_teams t ON t.team_id = r.team_id
+                    FROM fact_player_season_stats s
+                    JOIN dim_players p ON p.player_id = s.player_id
+                    JOIN dim_teams t ON t.team_id = s.team_id
                     WHERE {where_sql}
                     """,
                     params,
@@ -214,152 +982,292 @@ def create_app(db_path: Path | None = None) -> FastAPI:
             rows = conn.execute(
                 f"""
                 SELECT
-                    r.season, r.model_version, r.player_id, p.full_name,
-                    r.team_id, t.abbr, t.primary_color,
-                    r.position, r.age, r.gp, r.minutes, r.mpg,
-                    r.off_impact, r.def_impact, r.total_impact, r.ewins,
-                    r.box_prior, r.on_off_component,
-                    r.pts_per_36, r.reb_per_36, r.ast_per_36,
-                    r.stl_per_36, r.blk_per_36, r.tov_per_36,
-                    r.ts_pct, r.usg_pct, r.fg3a_rate,
-                    r.pct_total, r.pct_off, r.pct_def, r.pct_ts, r.pct_usg
-                FROM mart_player_ratings r
-                JOIN dim_players p ON p.player_id = r.player_id
-                JOIN dim_teams t ON t.team_id = r.team_id
+                    s.season, s.player_id, p.full_name,
+                    s.team_id, t.abbr, t.primary_color,
+                    COALESCE(s.position, p.position), COALESCE(s.age, p.age), p.height,
+                    s.gp, s.minutes,
+                    s.pts, s.reb, s.oreb, s.dreb, s.ast, s.stl, s.blk, s.tov, s.pf,
+                    s.fgm, s.fga, s.fg3m, s.fg3a, s.ftm, s.fta, s.plus_minus,
+                    s.ts_pct, s.efg_pct, s.usg_pct, p.weight
+                FROM fact_player_season_stats s
+                JOIN dim_players p ON p.player_id = s.player_id
+                JOIN dim_teams t ON t.team_id = s.team_id
                 WHERE {where_sql}
-                ORDER BY {sort_col} {direction}, r.minutes DESC
+                ORDER BY {sort_col} {direction}, s.minutes DESC
                 LIMIT ? OFFSET ?
                 """,
                 [*params, limit, offset],
             ).fetchall()
 
             players = [
-                PlayerRatingOut(
-                    rank=offset + idx + 1,
-                    season=str(r[0]),
-                    model_version=str(r[1]),
-                    player_id=int(r[2]),
-                    full_name=str(r[3]),
-                    team_id=int(r[4]),
-                    team_abbr=str(r[5]),
-                    team_color=str(r[6]),
-                    position=str(r[7] or "G-F"),
-                    age=float(r[8]) if r[8] is not None else None,
-                    gp=int(r[9]),
-                    minutes=float(r[10]),
-                    mpg=float(r[11]),
-                    off_impact=float(r[12]),
-                    def_impact=float(r[13]),
-                    total_impact=float(r[14]),
-                    ewins=float(r[15]),
-                    box_prior=float(r[16]),
-                    on_off_component=float(r[17]),
-                    pts_per_36=float(r[18]),
-                    reb_per_36=float(r[19]),
-                    ast_per_36=float(r[20]),
-                    stl_per_36=float(r[21]),
-                    blk_per_36=float(r[22]),
-                    tov_per_36=float(r[23]),
-                    ts_pct=float(r[24]),
-                    usg_pct=float(r[25]),
-                    fg3a_rate=float(r[26]),
-                    pct_total=float(r[27]),
-                    pct_off=float(r[28]),
-                    pct_def=float(r[29]),
-                    pct_ts=float(r[30]),
-                    pct_usg=float(r[31]),
-                )
+                _row_to_player_stat(r, rank=offset + idx + 1, per_mode=per_mode)
                 for idx, r in enumerate(rows)
             ]
-            return PlayerLeaderboardResponse(
+            return PlayerStatsResponse(
                 season=season,
-                model_version=model_version,
+                per_mode=per_mode,
                 total_count=total_count,
                 players=players,
             )
         finally:
             conn.close()
 
-    @app.get("/api/teams", response_model=TeamRatingsResponse)
-    def get_teams(
-        season: str = Query(default=settings.current_season),
-        model_version: str = Query(default=settings.default_model_version),
-        conference: str | None = Query(default=None),
-    ) -> TeamRatingsResponse:
-        where = ["r.season = ?", "r.model_version = ?"]
-        params: list = [season, model_version]
-        if conference and conference.lower() in ("east", "west"):
-            where.append("LOWER(t.conference) = ?")
-            params.append(conference.lower())
-
+    @app.get("/api/players/{player_id}", response_model=PlayerProfileResponse)
+    def get_player_profile(player_id: int) -> PlayerProfileResponse:
         conn = _conn()
         try:
-            rows = conn.execute(
-                f"""
+            bio = conn.execute(
+                """
                 SELECT
-                    r.rank, r.season, r.model_version, r.team_id,
-                    t.abbr, t.name, t.conference, t.division,
-                    t.primary_color, t.secondary_color,
-                    r.gp, r.wins, r.losses,
-                    r.off_rtg, r.def_rtg, r.net_rtg,
-                    r.adj_off_rtg, r.adj_def_rtg, r.adj_net_rtg,
-                    r.sos, r.pace, r.power_rating,
-                    r.proj_wins, r.proj_losses, r.playoff_prob
-                FROM mart_team_ratings r
-                JOIN dim_teams t ON t.team_id = r.team_id
-                WHERE {" AND ".join(where)}
-                ORDER BY r.rank ASC
+                    p.player_id, p.full_name, p.team_id,
+                    t.abbr, t.name, t.primary_color, t.secondary_color,
+                    p.position, p.age, p.height, p.weight
+                FROM dim_players p
+                LEFT JOIN dim_teams t ON t.team_id = p.team_id
+                WHERE p.player_id = ?
                 """,
-                params,
+                [player_id],
+            ).fetchone()
+            if not bio:
+                raise HTTPException(status_code=404, detail=f"Player {player_id} not found")
+
+            season_rows = conn.execute(
+                """
+                SELECT
+                    s.season, s.team_id, t.abbr, t.primary_color,
+                    s.age, s.gp, s.minutes,
+                    s.pts, s.reb, s.ast, s.stl, s.blk, s.tov,
+                    s.fgm, s.fga, s.fg3m, s.fg3a, s.ftm, s.fta,
+                    s.ts_pct, s.efg_pct, s.plus_minus
+                FROM fact_player_season_stats s
+                JOIN dim_teams t ON t.team_id = s.team_id
+                WHERE s.player_id = ?
+                ORDER BY s.season DESC
+                """,
+                [player_id],
             ).fetchall()
 
-            avg_row = conn.execute(
-                """
-                SELECT AVG(adj_off_rtg), AVG(adj_def_rtg)
-                FROM mart_team_ratings
-                WHERE season = ? AND model_version = ?
-                """,
-                [season, model_version],
-            ).fetchone()
-            lg_off = float(avg_row[0]) if avg_row and avg_row[0] is not None else 114.0
-            lg_def = float(avg_row[1]) if avg_row and avg_row[1] is not None else 114.0
+            splits: list[PlayerSeasonSplitOut] = []
+            tot_gp = 0
+            tot_min = tot_pts = tot_reb = tot_ast = tot_stl = tot_blk = tot_tov = 0.0
+            tot_fgm = tot_fga = tot_fg3m = tot_fg3a = tot_ftm = tot_fta = tot_pm = 0.0
 
-            return TeamRatingsResponse(
-                season=season,
-                model_version=model_version,
-                league_avg_off=round(lg_off, 2),
-                league_avg_def=round(lg_def, 2),
-                teams=[
-                    TeamRatingOut(
-                        rank=int(r[0]),
-                        season=str(r[1]),
-                        model_version=str(r[2]),
-                        team_id=int(r[3]),
-                        abbr=str(r[4]),
-                        name=str(r[5]),
-                        conference=str(r[6]),
-                        division=str(r[7]),
-                        primary_color=str(r[8]),
-                        secondary_color=str(r[9]),
-                        gp=int(r[10]),
-                        wins=int(r[11]),
-                        losses=int(r[12]),
-                        win_pct=round(int(r[11]) / max(1, int(r[10])), 3),
-                        off_rtg=float(r[13]),
-                        def_rtg=float(r[14]),
-                        net_rtg=float(r[15]),
-                        adj_off_rtg=float(r[16]),
-                        adj_def_rtg=float(r[17]),
-                        adj_net_rtg=float(r[18]),
-                        sos=float(r[19]),
-                        pace=float(r[20]),
-                        power_rating=float(r[21]),
-                        proj_wins=float(r[22]),
-                        proj_losses=float(r[23]),
-                        playoff_prob=float(r[24]),
+            for r in season_rows:
+                gp = max(1, int(r[5]))
+                mins = float(r[6])
+                pts, reb, ast = float(r[7]), float(r[8]), float(r[9])
+                stl, blk, tov = float(r[10]), float(r[11]), float(r[12])
+                fgm, fga = float(r[13]), float(r[14])
+                fg3m, fg3a = float(r[15]), float(r[16])
+                ftm, fta = float(r[17]), float(r[18])
+                ts = float(r[19]) if r[19] is not None else (pts / max(1.0, 2.0 * (fga + 0.44 * fta)))
+                efg = float(r[20]) if r[20] is not None else ((fgm + 0.5 * fg3m) / max(1.0, fga))
+                pm = float(r[21])
+
+                tot_gp += int(r[5])
+                tot_min += mins
+                tot_pts += pts
+                tot_reb += reb
+                tot_ast += ast
+                tot_stl += stl
+                tot_blk += blk
+                tot_tov += tov
+                tot_fgm += fgm
+                tot_fga += fga
+                tot_fg3m += fg3m
+                tot_fg3a += fg3a
+                tot_ftm += ftm
+                tot_fta += fta
+                tot_pm += pm
+
+                splits.append(
+                    PlayerSeasonSplitOut(
+                        season=str(r[0]),
+                        team_id=int(r[1]),
+                        team_abbr=str(r[2]),
+                        team_color=str(r[3]),
+                        age=round(float(r[4]), 1) if r[4] is not None else None,
+                        gp=int(r[5]),
+                        mpg=round(mins / gp, 1),
+                        ppg=round(pts / gp, 1),
+                        rpg=round(reb / gp, 1),
+                        apg=round(ast / gp, 1),
+                        spg=round(stl / gp, 1),
+                        bpg=round(blk / gp, 1),
+                        tov_pg=round(tov / gp, 1),
+                        fgm_pg=round(fgm / gp, 1),
+                        fga_pg=round(fga / gp, 1),
+                        fg_pct=round(fgm / fga, 4) if fga > 0 else 0.0,
+                        fg3m_pg=round(fg3m / gp, 1),
+                        fg3a_pg=round(fg3a / gp, 1),
+                        fg3_pct=round(fg3m / fg3a, 4) if fg3a > 0 else 0.0,
+                        ftm_pg=round(ftm / gp, 1),
+                        fta_pg=round(fta / gp, 1),
+                        ft_pct=round(ftm / fta, 4) if fta > 0 else 0.0,
+                        ts_pct=round(ts, 4),
+                        efg_pct=round(efg, 4),
+                        plus_minus_pg=round(pm / gp, 1),
                     )
-                    for r in rows
-                ],
+                )
+
+            career = None
+            if tot_gp > 0:
+                career = PlayerSeasonSplitOut(
+                    season="Career (5 Yr)",
+                    team_id=int(splits[0].team_id) if splits else int(bio[2] or 0),
+                    team_abbr=splits[0].team_abbr if splits else str(bio[3] or "NBA"),
+                    team_color=splits[0].team_color if splits else str(bio[5] or "#64748b"),
+                    age=None,
+                    gp=tot_gp,
+                    mpg=round(tot_min / tot_gp, 1),
+                    ppg=round(tot_pts / tot_gp, 1),
+                    rpg=round(tot_reb / tot_gp, 1),
+                    apg=round(tot_ast / tot_gp, 1),
+                    spg=round(tot_stl / tot_gp, 1),
+                    bpg=round(tot_blk / tot_gp, 1),
+                    tov_pg=round(tot_tov / tot_gp, 1),
+                    fgm_pg=round(tot_fgm / tot_gp, 1),
+                    fga_pg=round(tot_fga / tot_gp, 1),
+                    fg_pct=round(tot_fgm / tot_fga, 4) if tot_fga > 0 else 0.0,
+                    fg3m_pg=round(tot_fg3m / tot_gp, 1),
+                    fg3a_pg=round(tot_fg3a / tot_gp, 1),
+                    fg3_pct=round(tot_fg3m / tot_fg3a, 4) if tot_fg3a > 0 else 0.0,
+                    ftm_pg=round(tot_ftm / tot_gp, 1),
+                    fta_pg=round(tot_fta / tot_gp, 1),
+                    ft_pct=round(tot_ftm / tot_fta, 4) if tot_fta > 0 else 0.0,
+                    ts_pct=round(tot_pts / max(1.0, 2.0 * (tot_fga + 0.44 * tot_fta)), 4),
+                    efg_pct=round((tot_fgm + 0.5 * tot_fg3m) / max(1.0, tot_fga), 4),
+                    plus_minus_pg=round(tot_pm / tot_gp, 1),
+                )
+
+            latest_season = splits[0].season if splits else settings.current_season
+            lineup_rows = conn.execute(
+                """
+                SELECT
+                    l.season, l.group_size, l.lineup_id, l.team_id,
+                    t.abbr, t.primary_color,
+                    l.player_ids, l.player_names, l.gp, l.minutes, l.possessions,
+                    l.off_rating, l.def_rating, l.net_rating,
+                    l.efg_pct, l.ts_pct, l.tov_pct, l.oreb_pct, l.pace, l.plus_minus
+                FROM fact_lineups l
+                JOIN dim_teams t ON t.team_id = l.team_id
+                WHERE l.season = ? AND l.group_size = 5
+                  AND (',' || l.player_ids || ',') LIKE ?
+                ORDER BY l.possessions DESC
+                LIMIT 8
+                """,
+                [latest_season, f"%,{player_id},%"],
+            ).fetchall()
+
+            return PlayerProfileResponse(
+                player_id=int(bio[0]),
+                full_name=str(bio[1]),
+                team_id=int(bio[2] or (splits[0].team_id if splits else 0)),
+                team_abbr=str(bio[3] or (splits[0].team_abbr if splits else "NBA")),
+                team_name=str(bio[4] or "NBA"),
+                team_color=str(bio[5] or "#dc2626"),
+                team_secondary_color=str(bio[6] or "#1e293b"),
+                position=str(bio[7] or "G-F"),
+                age=round(float(bio[8]), 1) if bio[8] is not None else (splits[0].age if splits else None),
+                height=str(bio[9]) if bio[9] else None,
+                weight=int(bio[10]) if bio[10] is not None else None,
+                seasons=splits,
+                career=career,
+                top_lineups=[_row_to_lineup(r) for r in lineup_rows],
+            )
+        finally:
+            conn.close()
+
+    @app.get("/api/teams/{abbr}", response_model=TeamDetailResponse)
+    def get_team_detail(
+        abbr: str,
+        season: str = Query(default=settings.current_season),
+    ) -> TeamDetailResponse:
+        conn = _conn()
+        try:
+            standings = _compute_standings(conn, season)
+            target_abbr = abbr.upper()
+            standing = next(
+                (t for t in [*standings.east, *standings.west] if t.abbr == target_abbr),
+                None,
+            )
+            if not standing:
+                raise HTTPException(status_code=404, detail=f"Team {abbr} not found")
+
+            roster_rows = conn.execute(
+                """
+                SELECT
+                    s.season, s.player_id, p.full_name,
+                    s.team_id, t.abbr, t.primary_color,
+                    COALESCE(s.position, p.position), COALESCE(s.age, p.age), p.height,
+                    s.gp, s.minutes,
+                    s.pts, s.reb, s.oreb, s.dreb, s.ast, s.stl, s.blk, s.tov, s.pf,
+                    s.fgm, s.fga, s.fg3m, s.fg3a, s.ftm, s.fta, s.plus_minus,
+                    s.ts_pct, s.efg_pct, s.usg_pct, p.weight
+                FROM fact_player_season_stats s
+                JOIN dim_players p ON p.player_id = s.player_id
+                JOIN dim_teams t ON t.team_id = s.team_id
+                WHERE s.season = ? AND t.abbr = ?
+                ORDER BY (s.pts / GREATEST(s.gp, 1)) DESC, s.minutes DESC
+                """,
+                [season, target_abbr],
+            ).fetchall()
+            roster = [_row_to_player_stat(r, rank=i + 1) for i, r in enumerate(roster_rows)]
+
+            game_select = """
+                SELECT
+                    g.game_id, g.season, CAST(g.game_date AS VARCHAR), g.status,
+                    g.home_team_id, ht.abbr, ht.name, ht.primary_color, g.home_score,
+                    COALESCE(CAST(hts.wins AS VARCHAR) || '-' || CAST(hts.losses AS VARCHAR), '0-0'),
+                    COALESCE(g.home_b2b, FALSE), COALESCE(g.home_rest_days, 1),
+                    g.away_team_id, awt.abbr, awt.name, awt.primary_color, g.away_score,
+                    COALESCE(CAST(ats.wins AS VARCHAR) || '-' || CAST(ats.losses AS VARCHAR), '0-0'),
+                    COALESCE(g.away_b2b, FALSE), COALESCE(g.away_rest_days, 1),
+                    COALESCE(p.home_win_prob, 0.5), COALESCE(p.away_win_prob, 0.5),
+                    COALESCE(p.pred_home_margin, 0.0), COALESCE(p.pred_total, 224.0),
+                    EXISTS(SELECT 1 FROM fact_pbp pbp WHERE pbp.game_id = g.game_id) AS has_pbp,
+                    EXISTS(SELECT 1 FROM fact_shots sh WHERE sh.game_id = g.game_id) AS has_shots
+                FROM fact_games g
+                JOIN dim_teams ht ON ht.team_id = g.home_team_id
+                JOIN dim_teams awt ON awt.team_id = g.away_team_id
+                LEFT JOIN fact_team_season_stats hts ON hts.team_id = g.home_team_id AND hts.season = g.season
+                LEFT JOIN fact_team_season_stats ats ON ats.team_id = g.away_team_id AND ats.season = g.season
+                LEFT JOIN mart_game_predictions p
+                    ON p.game_id = g.game_id AND p.model_version = ?
+            """
+            recent_rows = conn.execute(
+                f"{game_select} WHERE g.season = ? AND g.status = 'final' AND (ht.abbr = ? OR awt.abbr = ?) ORDER BY g.game_date DESC LIMIT 10",
+                [settings.default_model_version, season, target_abbr, target_abbr],
+            ).fetchall()
+            upcoming_rows = conn.execute(
+                f"{game_select} WHERE g.season = ? AND g.status = 'scheduled' AND (ht.abbr = ? OR awt.abbr = ?) ORDER BY g.game_date ASC LIMIT 10",
+                [settings.default_model_version, season, target_abbr, target_abbr],
+            ).fetchall()
+
+            lineup_rows = conn.execute(
+                """
+                SELECT
+                    l.season, l.group_size, l.lineup_id, l.team_id,
+                    t.abbr, t.primary_color,
+                    l.player_ids, l.player_names, l.gp, l.minutes, l.possessions,
+                    l.off_rating, l.def_rating, l.net_rating,
+                    l.efg_pct, l.ts_pct, l.tov_pct, l.oreb_pct, l.pace, l.plus_minus
+                FROM fact_lineups l
+                JOIN dim_teams t ON t.team_id = l.team_id
+                WHERE l.season = ? AND l.group_size = 5 AND t.abbr = ?
+                ORDER BY l.possessions DESC
+                LIMIT 10
+                """,
+                [season, target_abbr],
+            ).fetchall()
+
+            return TeamDetailResponse(
+                season=season,
+                standing=standing,
+                roster=roster,
+                recent_games=[_row_to_game(r) for r in recent_rows],
+                upcoming_games=[_row_to_game(r) for r in upcoming_rows],
+                top_lineups=[_row_to_lineup(r) for r in lineup_rows],
             )
         finally:
             conn.close()
@@ -367,7 +1275,6 @@ def create_app(db_path: Path | None = None) -> FastAPI:
     @app.get("/api/games", response_model=GamesResponse)
     def get_games(
         season: str = Query(default=settings.current_season),
-        model_version: str = Query(default=settings.default_model_version),
         status: Literal["all", "scheduled", "final"] = Query(default="all"),
         team: str | None = Query(default=None),
         limit: int = Query(default=60, ge=1, le=200),
@@ -414,34 +1321,35 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 SELECT
                     g.game_id, g.season, CAST(g.game_date AS VARCHAR), g.status,
                     g.home_team_id, ht.abbr, ht.name, ht.primary_color, g.home_score,
-                    COALESCE(p.home_power, 0.0), COALESCE(g.home_b2b, FALSE), COALESCE(g.home_rest_days, 1),
+                    COALESCE(CAST(hts.wins AS VARCHAR) || '-' || CAST(hts.losses AS VARCHAR), '0-0'),
+                    COALESCE(g.home_b2b, FALSE), COALESCE(g.home_rest_days, 1),
                     g.away_team_id, awt.abbr, awt.name, awt.primary_color, g.away_score,
-                    COALESCE(p.away_power, 0.0), COALESCE(g.away_b2b, FALSE), COALESCE(g.away_rest_days, 1),
+                    COALESCE(CAST(ats.wins AS VARCHAR) || '-' || CAST(ats.losses AS VARCHAR), '0-0'),
+                    COALESCE(g.away_b2b, FALSE), COALESCE(g.away_rest_days, 1),
                     COALESCE(p.home_win_prob, 0.5), COALESCE(p.away_win_prob, 0.5),
                     COALESCE(p.pred_home_margin, 0.0), COALESCE(p.pred_total, 224.0),
-                    EXISTS(SELECT 1 FROM fact_pbp pbp WHERE pbp.game_id = g.game_id) AS has_pbp
+                    EXISTS(SELECT 1 FROM fact_pbp pbp WHERE pbp.game_id = g.game_id) AS has_pbp,
+                    EXISTS(SELECT 1 FROM fact_shots sh WHERE sh.game_id = g.game_id) AS has_shots
                 FROM fact_games g
                 JOIN dim_teams ht ON ht.team_id = g.home_team_id
                 JOIN dim_teams awt ON awt.team_id = g.away_team_id
+                LEFT JOIN fact_team_season_stats hts ON hts.team_id = g.home_team_id AND hts.season = g.season
+                LEFT JOIN fact_team_season_stats ats ON ats.team_id = g.away_team_id AND ats.season = g.season
                 LEFT JOIN mart_game_predictions p
                     ON p.game_id = g.game_id AND p.model_version = ?
                 WHERE {where_sql}
                 ORDER BY {order_sql}
                 LIMIT ?
                 """,
-                [model_version, *params, limit],
+                [settings.default_model_version, *params, limit],
             ).fetchall()
 
-            games = [_row_to_game(r) for r in rows]
-            return GamesResponse(season=season, total_count=total_count, games=games)
+            return GamesResponse(season=season, total_count=total_count, games=[_row_to_game(r) for r in rows])
         finally:
             conn.close()
 
     @app.get("/api/games/{game_id}", response_model=GameDetailResponse)
-    def get_game_detail(
-        game_id: str,
-        model_version: str = Query(default=settings.default_model_version),
-    ) -> GameDetailResponse:
+    def get_game_detail(game_id: str) -> GameDetailResponse:
         conn = _conn()
         try:
             row = conn.execute(
@@ -449,23 +1357,38 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 SELECT
                     g.game_id, g.season, CAST(g.game_date AS VARCHAR), g.status,
                     g.home_team_id, ht.abbr, ht.name, ht.primary_color, g.home_score,
-                    COALESCE(p.home_power, 0.0), COALESCE(g.home_b2b, FALSE), COALESCE(g.home_rest_days, 1),
+                    COALESCE(CAST(hts.wins AS VARCHAR) || '-' || CAST(hts.losses AS VARCHAR), '0-0'),
+                    COALESCE(g.home_b2b, FALSE), COALESCE(g.home_rest_days, 1),
                     g.away_team_id, awt.abbr, awt.name, awt.primary_color, g.away_score,
-                    COALESCE(p.away_power, 0.0), COALESCE(g.away_b2b, FALSE), COALESCE(g.away_rest_days, 1),
+                    COALESCE(CAST(ats.wins AS VARCHAR) || '-' || CAST(ats.losses AS VARCHAR), '0-0'),
+                    COALESCE(g.away_b2b, FALSE), COALESCE(g.away_rest_days, 1),
                     COALESCE(p.home_win_prob, 0.5), COALESCE(p.away_win_prob, 0.5),
                     COALESCE(p.pred_home_margin, 0.0), COALESCE(p.pred_total, 224.0),
-                    EXISTS(SELECT 1 FROM fact_pbp pbp WHERE pbp.game_id = g.game_id) AS has_pbp
+                    EXISTS(SELECT 1 FROM fact_pbp pbp WHERE pbp.game_id = g.game_id) AS has_pbp,
+                    EXISTS(SELECT 1 FROM fact_shots sh WHERE sh.game_id = g.game_id) AS has_shots
                 FROM fact_games g
                 JOIN dim_teams ht ON ht.team_id = g.home_team_id
                 JOIN dim_teams awt ON awt.team_id = g.away_team_id
+                LEFT JOIN fact_team_season_stats hts ON hts.team_id = g.home_team_id AND hts.season = g.season
+                LEFT JOIN fact_team_season_stats ats ON ats.team_id = g.away_team_id AND ats.season = g.season
                 LEFT JOIN mart_game_predictions p
                     ON p.game_id = g.game_id AND p.model_version = ?
                 WHERE g.game_id = ?
                 """,
-                [model_version, game_id],
+                [settings.default_model_version, game_id],
             ).fetchone()
             if not row:
                 raise HTTPException(status_code=404, detail=f"Game {game_id} not found")
+
+            game_out = _row_to_game(row)
+
+            # Live / cached NBA CDN box score (quarters + full player box scores)
+            box_raw = fetch_game_boxscore(game_id)
+            boxscore_out = GameBoxScoreOut(**box_raw) if box_raw else None
+            if boxscore_out and boxscore_out.status in ("live", "final"):
+                game_out.status = boxscore_out.status
+                game_out.home_score = boxscore_out.home.score
+                game_out.away_score = boxscore_out.away.score
 
             pbp_rows = conn.execute(
                 """
@@ -482,8 +1405,13 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 [game_id],
             ).fetchall()
 
+            shots_out = None
+            if game_out.has_shots:
+                shots_out = _query_shots(conn, season=game_out.season, game_id=game_id, limit=500)
+
             return GameDetailResponse(
-                game=_row_to_game(row),
+                game=game_out,
+                boxscore=boxscore_out,
                 pbp=[
                     PbpEventOut(
                         event_num=int(r[0]),
@@ -501,6 +1429,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                     )
                     for r in pbp_rows
                 ],
+                shots=shots_out,
             )
         finally:
             conn.close()
@@ -562,36 +1491,11 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 [*params, limit],
             ).fetchall()
 
-            lineups = [
-                LineupOut(
-                    season=str(r[0]),
-                    group_size=int(r[1]),
-                    lineup_id=str(r[2]),
-                    team_id=int(r[3]),
-                    team_abbr=str(r[4]),
-                    team_color=str(r[5]),
-                    player_ids=[int(x) for x in str(r[6]).split(",") if x.isdigit()],
-                    player_names=str(r[7]),
-                    gp=int(r[8]),
-                    minutes=float(r[9]),
-                    possessions=float(r[10]),
-                    off_rating=float(r[11]),
-                    def_rating=float(r[12]),
-                    net_rating=float(r[13]),
-                    efg_pct=float(r[14]) if r[14] is not None else None,
-                    ts_pct=float(r[15]) if r[15] is not None else None,
-                    tov_pct=float(r[16]) if r[16] is not None else None,
-                    oreb_pct=float(r[17]) if r[17] is not None else None,
-                    pace=float(r[18]) if r[18] is not None else None,
-                    plus_minus=float(r[19]) if r[19] is not None else None,
-                )
-                for r in rows
-            ]
             return LineupsResponse(
                 season=season,
                 group_size=group_size,
                 total_count=total_count,
-                lineups=lineups,
+                lineups=[_row_to_lineup(r) for r in rows],
             )
         finally:
             conn.close()
@@ -601,172 +1505,87 @@ def create_app(db_path: Path | None = None) -> FastAPI:
         season: str = Query(default=settings.current_season),
         player_id: int | None = Query(default=None),
         team: str | None = Query(default=None),
+        game_id: str | None = Query(default=None),
         period: int | None = Query(default=None, ge=1, le=6),
         limit: int = Query(default=1500, ge=50, le=5000),
     ) -> ShotChartResponse:
-        where = ["s.season = ?"]
-        params: list = [season]
-        if player_id is not None:
-            where.append("s.player_id = ?")
-            params.append(player_id)
-        if team:
-            where.append("t.abbr = ?")
-            params.append(team.upper())
-        if period is not None:
-            where.append("s.period = ?")
-            params.append(period)
-
-        where_sql = " AND ".join(where)
         conn = _conn()
         try:
-            # League baseline FG% per zone for this season
-            lg_zone_rows = conn.execute(
-                """
-                SELECT shot_zone_basic, AVG(CASE WHEN shot_made THEN 1.0 ELSE 0.0 END)
-                FROM fact_shots
-                WHERE season = ?
-                GROUP BY shot_zone_basic
-                """,
-                [season],
-            ).fetchall()
-            lg_zone_fg = {str(r[0]): float(r[1]) for r in lg_zone_rows}
-
-            summary_row = conn.execute(
-                f"""
-                SELECT
-                    COUNT(*) AS fga,
-                    COALESCE(SUM(CASE WHEN s.shot_made THEN 1 ELSE 0 END), 0) AS fgm,
-                    COALESCE(SUM(CASE WHEN s.shot_made AND s.shot_value = 3 THEN 1 ELSE 0 END), 0) AS fg3m,
-                    COALESCE(SUM(CASE WHEN s.shot_made THEN s.shot_value ELSE 0 END), 0) AS pts
-                FROM fact_shots s
-                JOIN dim_teams t ON t.team_id = s.team_id
-                WHERE {where_sql}
-                """,
-                params,
-            ).fetchone()
-
-            total_fga = int(summary_row[0])
-            total_fgm = int(summary_row[1])
-            total_fg3m = int(summary_row[2])
-            total_pts = int(summary_row[3])
-            fg_pct = total_fgm / total_fga if total_fga > 0 else 0.0
-            efg_pct = (total_fgm + 0.5 * total_fg3m) / total_fga if total_fga > 0 else 0.0
-            pps = total_pts / total_fga if total_fga > 0 else 0.0
-
-            zone_rows = conn.execute(
-                f"""
-                SELECT
-                    s.shot_zone_basic,
-                    COUNT(*) AS fga,
-                    SUM(CASE WHEN s.shot_made THEN 1 ELSE 0 END) AS fgm,
-                    SUM(CASE WHEN s.shot_made THEN s.shot_value ELSE 0 END) AS pts
-                FROM fact_shots s
-                JOIN dim_teams t ON t.team_id = s.team_id
-                WHERE {where_sql}
-                GROUP BY s.shot_zone_basic
-                ORDER BY fga DESC
-                """,
-                params,
-            ).fetchall()
-
-            zones = []
-            for z_name, z_fga, z_fgm, z_pts in zone_rows:
-                z_fga_i = int(z_fga)
-                z_fgm_i = int(z_fgm)
-                z_fg = z_fgm_i / max(1, z_fga_i)
-                lg_fg = lg_zone_fg.get(str(z_name), z_fg)
-                zones.append(
-                    ShotZoneSummaryOut(
-                        zone=str(z_name),
-                        fga=z_fga_i,
-                        fgm=z_fgm_i,
-                        fg_pct=round(z_fg, 4),
-                        league_fg_pct=round(lg_fg, 4),
-                        diff_vs_league=round(z_fg - lg_fg, 4),
-                        pps=round(float(z_pts) / max(1, z_fga_i), 3),
-                        freq=round(z_fga_i / max(1, total_fga), 4),
-                    )
-                )
-
-            shot_rows = conn.execute(
-                f"""
-                SELECT
-                    s.shot_id, s.player_id, s.player_name, t.abbr,
-                    s.period, s.shot_zone_basic, s.shot_zone_area,
-                    s.shot_distance, s.loc_x, s.loc_y,
-                    s.shot_made, s.shot_value, s.action_type
-                FROM fact_shots s
-                JOIN dim_teams t ON t.team_id = s.team_id
-                WHERE {where_sql}
-                ORDER BY s.game_date DESC, s.shot_id
-                LIMIT ?
-                """,
-                [*params, limit],
-            ).fetchall()
-
-            shots = [
-                ShotPointOut(
-                    shot_id=str(r[0]),
-                    player_id=int(r[1]),
-                    player_name=str(r[2]),
-                    team_abbr=str(r[3]),
-                    period=int(r[4]),
-                    shot_zone_basic=str(r[5]),
-                    shot_zone_area=str(r[6]),
-                    shot_distance=float(r[7]),
-                    loc_x=float(r[8]),
-                    loc_y=float(r[9]),
-                    shot_made=bool(r[10]),
-                    shot_value=int(r[11]),
-                    action_type=str(r[12]) if r[12] else None,
-                )
-                for r in shot_rows
-            ]
-
-            return ShotChartResponse(
+            return _query_shots(
+                conn,
                 season=season,
-                total_fga=total_fga,
-                total_fgm=total_fgm,
-                fg_pct=round(fg_pct, 4),
-                efg_pct=round(efg_pct, 4),
-                pps=round(pps, 3),
-                zones=zones,
-                shots=shots,
+                player_id=player_id,
+                team=team,
+                game_id=game_id,
+                period=period,
+                limit=limit,
+            )
+        finally:
+            conn.close()
+
+    @app.get("/api/search", response_model=SearchResponse)
+    def search_entities(
+        q: str = Query(default="", min_length=1, max_length=60),
+        season: str = Query(default=settings.current_season),
+    ) -> SearchResponse:
+        needle = f"%{q.strip().lower()}%"
+        conn = _conn()
+        try:
+            team_rows = conn.execute(
+                """
+                SELECT team_id, abbr, name, conference, primary_color
+                FROM dim_teams
+                WHERE LOWER(name) LIKE ? OR LOWER(abbr) LIKE ? OR LOWER(nickname) LIKE ?
+                ORDER BY abbr ASC
+                LIMIT 6
+                """,
+                [needle, needle, needle],
+            ).fetchall()
+
+            player_rows = conn.execute(
+                """
+                SELECT
+                    s.player_id, p.full_name, t.abbr, t.primary_color,
+                    COALESCE(s.position, p.position, 'G-F'),
+                    s.pts / GREATEST(s.gp, 1) AS ppg
+                FROM fact_player_season_stats s
+                JOIN dim_players p ON p.player_id = s.player_id
+                JOIN dim_teams t ON t.team_id = s.team_id
+                WHERE s.season = ? AND LOWER(p.full_name) LIKE ?
+                ORDER BY ppg DESC, s.minutes DESC
+                LIMIT 8
+                """,
+                [season, needle],
+            ).fetchall()
+
+            return SearchResponse(
+                query=q.strip(),
+                teams=[
+                    SearchTeamResult(
+                        team_id=int(r[0]),
+                        abbr=str(r[1]),
+                        name=str(r[2]),
+                        conference=str(r[3]),
+                        primary_color=str(r[4]),
+                    )
+                    for r in team_rows
+                ],
+                players=[
+                    SearchPlayerResult(
+                        player_id=int(r[0]),
+                        full_name=str(r[1]),
+                        team_abbr=str(r[2]),
+                        team_color=str(r[3]),
+                        position=str(r[4]),
+                        ppg=round(float(r[5]), 1),
+                    )
+                    for r in player_rows
+                ],
             )
         finally:
             conn.close()
 
     return app
-
-
-def _row_to_game(r: tuple) -> GamePredictionOut:
-    return GamePredictionOut(
-        game_id=str(r[0]),
-        season=str(r[1]),
-        game_date=str(r[2]),
-        status=str(r[3]),
-        home_team_id=int(r[4]),
-        home_abbr=str(r[5]),
-        home_name=str(r[6]),
-        home_color=str(r[7]),
-        home_score=int(r[8]) if r[8] is not None else None,
-        home_power=float(r[9]),
-        home_b2b=bool(r[10]),
-        home_rest_days=int(r[11]),
-        away_team_id=int(r[12]),
-        away_abbr=str(r[13]),
-        away_name=str(r[14]),
-        away_color=str(r[15]),
-        away_score=int(r[16]) if r[16] is not None else None,
-        away_power=float(r[17]),
-        away_b2b=bool(r[18]),
-        away_rest_days=int(r[19]),
-        home_win_prob=float(r[20]),
-        away_win_prob=float(r[21]),
-        pred_home_margin=float(r[22]),
-        pred_total=float(r[23]),
-        has_pbp=bool(r[24]),
-    )
 
 
 app = create_app()

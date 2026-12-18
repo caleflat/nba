@@ -13,62 +13,54 @@ export interface TeamMeta {
 export interface MetaResponse {
   seasons: string[];
   current_season: string;
-  model_versions: string[];
   data_source: string;
   last_updated: string | null;
   teams: TeamMeta[];
 }
 
-export interface PlayerRating {
-  rank: number;
-  season: string;
-  model_version: string;
+export interface ScoreboardLeader {
   player_id: number;
-  full_name: string;
-  team_id: number;
-  team_abbr: string;
-  team_color: string;
-  position: string;
-  age: number | null;
-  gp: number;
-  minutes: number;
-  mpg: number;
-  off_impact: number;
-  def_impact: number;
-  total_impact: number;
-  ewins: number;
-  box_prior: number;
-  on_off_component: number;
-  pts_per_36: number;
-  reb_per_36: number;
-  ast_per_36: number;
-  stl_per_36: number;
-  blk_per_36: number;
-  tov_per_36: number;
-  ts_pct: number;
-  usg_pct: number;
-  fg3a_rate: number;
-  pct_total: number;
-  pct_off: number;
-  pct_def: number;
-  pct_ts: number;
-  pct_usg: number;
+  name: string;
+  points: number;
+  rebounds: number;
+  assists: number;
 }
 
-export interface PlayerLeaderboardResponse {
-  season: string;
-  model_version: string;
-  total_count: number;
-  players: PlayerRating[];
+export interface ScoreboardGame {
+  game_id: string;
+  status: "live" | "final" | "scheduled" | string;
+  status_text: string;
+  period: number;
+  game_clock: string;
+  home_team_id: number;
+  home_abbr: string;
+  home_name: string;
+  home_color: string;
+  home_record: string;
+  home_score: number | null;
+  away_team_id: number;
+  away_abbr: string;
+  away_name: string;
+  away_color: string;
+  away_record: string;
+  away_score: number | null;
+  home_leader: ScoreboardLeader | null;
+  away_leader: ScoreboardLeader | null;
 }
 
-export interface TeamRating {
-  rank: number;
-  season: string;
-  model_version: string;
+export interface ScoreboardResponse {
+  game_date: string;
+  source: "live_cdn" | "duckdb_fallback" | string;
+  games: ScoreboardGame[];
+}
+
+export interface StandingRow {
+  seed: number;
   team_id: number;
   abbr: string;
   name: string;
+  city: string;
+  nickname: string;
   conference: string;
   division: string;
   primary_color: string;
@@ -77,26 +69,150 @@ export interface TeamRating {
   wins: number;
   losses: number;
   win_pct: number;
+  gb: string;
+  home_record: string;
+  away_record: string;
+  conf_record: string;
+  last_10: string;
+  streak: string;
+  ppg: number;
+  oppg: number;
+  diff: number;
   off_rtg: number;
   def_rtg: number;
   net_rtg: number;
-  adj_off_rtg: number;
-  adj_def_rtg: number;
-  adj_net_rtg: number;
-  sos: number;
   pace: number;
-  power_rating: number;
-  proj_wins: number;
-  proj_losses: number;
-  playoff_prob: number;
 }
 
-export interface TeamRatingsResponse {
+export interface StandingsResponse {
   season: string;
-  model_version: string;
   league_avg_off: number;
   league_avg_def: number;
-  teams: TeamRating[];
+  east: StandingRow[];
+  west: StandingRow[];
+}
+
+export interface LeaderEntry {
+  rank: number;
+  player_id: number;
+  full_name: string;
+  team_abbr: string;
+  team_color: string;
+  position: string;
+  gp: number;
+  value: number;
+  display_value: string;
+  secondary: string;
+}
+
+export interface LeaderCategory {
+  key: string;
+  label: string;
+  short_label: string;
+  leaders: LeaderEntry[];
+}
+
+export interface LeadersResponse {
+  season: string;
+  min_gp: number;
+  categories: LeaderCategory[];
+}
+
+export interface PlayerStat {
+  rank: number;
+  season: string;
+  player_id: number;
+  full_name: string;
+  team_id: number;
+  team_abbr: string;
+  team_color: string;
+  position: string;
+  age: number | null;
+  height: string | null;
+  weight: number | null;
+  gp: number;
+  minutes: number;
+  mpg: number;
+  ppg: number;
+  rpg: number;
+  oreb_pg: number;
+  dreb_pg: number;
+  apg: number;
+  spg: number;
+  bpg: number;
+  tov_pg: number;
+  pf_pg: number;
+  fgm_pg: number;
+  fga_pg: number;
+  fg_pct: number;
+  fg3m_pg: number;
+  fg3a_pg: number;
+  fg3_pct: number;
+  ftm_pg: number;
+  fta_pg: number;
+  ft_pct: number;
+  ts_pct: number;
+  efg_pct: number;
+  usg_pct: number;
+  plus_minus_pg: number;
+  pts_total: number;
+  reb_total: number;
+  ast_total: number;
+  stl_total: number;
+  blk_total: number;
+  fg3m_total: number;
+}
+
+export interface PlayerStatsResponse {
+  season: string;
+  per_mode: string;
+  total_count: number;
+  players: PlayerStat[];
+}
+
+export interface PlayerSeasonSplit {
+  season: string;
+  team_id: number;
+  team_abbr: string;
+  team_color: string;
+  age: number | null;
+  gp: number;
+  mpg: number;
+  ppg: number;
+  rpg: number;
+  apg: number;
+  spg: number;
+  bpg: number;
+  tov_pg: number;
+  fgm_pg: number;
+  fga_pg: number;
+  fg_pct: number;
+  fg3m_pg: number;
+  fg3a_pg: number;
+  fg3_pct: number;
+  ftm_pg: number;
+  fta_pg: number;
+  ft_pct: number;
+  ts_pct: number;
+  efg_pct: number;
+  plus_minus_pg: number;
+}
+
+export interface PlayerProfileResponse {
+  player_id: number;
+  full_name: string;
+  team_id: number;
+  team_abbr: string;
+  team_name: string;
+  team_color: string;
+  team_secondary_color: string;
+  position: string;
+  age: number | null;
+  height: string | null;
+  weight: number | null;
+  seasons: PlayerSeasonSplit[];
+  career: PlayerSeasonSplit | null;
+  top_lineups: Lineup[];
 }
 
 export interface GamePrediction {
@@ -109,7 +225,7 @@ export interface GamePrediction {
   home_name: string;
   home_color: string;
   home_score: number | null;
-  home_power: number;
+  home_record: string;
   home_b2b: boolean;
   home_rest_days: number;
   away_team_id: number;
@@ -117,7 +233,7 @@ export interface GamePrediction {
   away_name: string;
   away_color: string;
   away_score: number | null;
-  away_power: number;
+  away_record: string;
   away_b2b: boolean;
   away_rest_days: number;
   home_win_prob: number;
@@ -125,12 +241,92 @@ export interface GamePrediction {
   pred_home_margin: number;
   pred_total: number;
   has_pbp: boolean;
+  has_shots: boolean;
 }
 
 export interface GamesResponse {
   season: string;
   total_count: number;
   games: GamePrediction[];
+}
+
+export interface PeriodScore {
+  period: number;
+  period_type: string;
+  score: number;
+}
+
+export interface BoxScoreTeamStats {
+  fgm: number;
+  fga: number;
+  fg_pct: number;
+  fg3m: number;
+  fg3a: number;
+  fg3_pct: number;
+  ftm: number;
+  fta: number;
+  ft_pct: number;
+  reb: number;
+  oreb: number;
+  dreb: number;
+  ast: number;
+  stl: number;
+  blk: number;
+  tov: number;
+  pf: number;
+  pts_in_paint: number;
+  fast_break_pts: number;
+  pts_from_tov: number;
+  bench_pts: number;
+  biggest_lead: number;
+}
+
+export interface BoxScorePlayer {
+  player_id: number;
+  name: string;
+  jersey: string;
+  position: string;
+  starter: boolean;
+  minutes: string;
+  minutes_sec: number;
+  pts: number;
+  reb: number;
+  oreb: number;
+  dreb: number;
+  ast: number;
+  stl: number;
+  blk: number;
+  tov: number;
+  pf: number;
+  fgm: number;
+  fga: number;
+  fg3m: number;
+  fg3a: number;
+  ftm: number;
+  fta: number;
+  plus_minus: number;
+}
+
+export interface BoxScoreTeam {
+  team_id: number;
+  abbr: string;
+  name: string;
+  score: number;
+  periods: PeriodScore[];
+  team_stats: BoxScoreTeamStats;
+  players: BoxScorePlayer[];
+}
+
+export interface GameBoxScore {
+  game_id: string;
+  status: string;
+  status_text: string;
+  period: number;
+  game_clock: string;
+  arena: string | null;
+  attendance: number | null;
+  away: BoxScoreTeam;
+  home: BoxScoreTeam;
 }
 
 export interface PbpEvent {
@@ -150,7 +346,9 @@ export interface PbpEvent {
 
 export interface GameDetailResponse {
   game: GamePrediction;
+  boxscore: GameBoxScore | null;
   pbp: PbpEvent[];
+  shots: ShotChartResponse | null;
 }
 
 export interface Lineup {
@@ -219,4 +417,36 @@ export interface ShotChartResponse {
   pps: number;
   zones: ShotZoneSummary[];
   shots: ShotPoint[];
+}
+
+export interface TeamDetailResponse {
+  season: string;
+  standing: StandingRow;
+  roster: PlayerStat[];
+  recent_games: GamePrediction[];
+  upcoming_games: GamePrediction[];
+  top_lineups: Lineup[];
+}
+
+export interface SearchPlayerResult {
+  player_id: number;
+  full_name: string;
+  team_abbr: string;
+  team_color: string;
+  position: string;
+  ppg: number;
+}
+
+export interface SearchTeamResult {
+  team_id: number;
+  abbr: string;
+  name: string;
+  conference: string;
+  primary_color: string;
+}
+
+export interface SearchResponse {
+  query: string;
+  players: SearchPlayerResult[];
+  teams: SearchTeamResult[];
 }

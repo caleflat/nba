@@ -2,34 +2,21 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { Activity, ChevronRight } from "lucide-react";
+import { Activity, ChevronRight, Target } from "lucide-react";
 import { useAppContext } from "@/components/AppProvider";
-import { api, fmtPct, fmtSigned } from "@/lib/api";
+import { api, fmtPct, formatGameDate } from "@/lib/api";
 import type { GamePrediction } from "@/lib/types";
 
-function formatGameDate(isoDate: string): string {
-  const [y, m, d] = isoDate.split("-").map(Number);
-  if (!y || !m || !d) return isoDate;
-  const dt = new Date(Date.UTC(y, m - 1, d));
-  return dt.toLocaleDateString("en-US", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-}
-
 export default function GamesPage() {
-  const { season, modelVersion, meta } = useAppContext();
-  const [status, setStatus] = useState<"scheduled" | "final" | "all">("scheduled");
+  const { season, meta } = useAppContext();
+  const [status, setStatus] = useState<"scheduled" | "final" | "all">("final");
   const [team, setTeam] = useState("");
   const [games, setGames] = useState<GamePrediction[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setStatus(season === (meta?.current_season ?? "2026-27") ? "scheduled" : "final");
+    setStatus(season === (meta?.current_season ?? "2026-27") ? "all" : "final");
   }, [season, meta?.current_season]);
 
   useEffect(() => {
@@ -39,7 +26,6 @@ export default function GamesPage() {
     api
       .getGames({
         season,
-        model_version: modelVersion,
         status,
         team: team || undefined,
         limit: 80,
@@ -56,9 +42,8 @@ export default function GamesPage() {
     return () => {
       cancelled = true;
     };
-  }, [season, modelVersion, status, team]);
+  }, [season, status, team]);
 
-  // Group games by date
   const grouped = games.reduce<Record<string, GamePrediction[]>>((acc, g) => {
     (acc[g.game_date] ||= []).push(g);
     return acc;
@@ -69,9 +54,11 @@ export default function GamesPage() {
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold tracking-tight">Games & Win Probability Predictions</h1>
+          <h1 className="text-xl font-extrabold tracking-tight">
+            {season} NBA Scores &amp; Schedule
+          </h1>
           <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-            Pre-game win probabilities, predicted spreads, rest/B2B adjustments, and play-by-play win curves ({season}).
+            Final box scores, upcoming matchups, win probabilities, and interactive game shot charts.
           </p>
         </div>
 
@@ -79,18 +66,18 @@ export default function GamesPage() {
           <div className="inline-flex rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5">
             {(
               [
-                { id: "scheduled", label: "Upcoming" },
+                { id: "all", label: "Around Today" },
                 { id: "final", label: "Finals" },
-                { id: "all", label: "All" },
+                { id: "scheduled", label: "Upcoming" },
               ] as const
             ).map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => setStatus(tab.id)}
-                className={`px-3 py-1 rounded text-xs font-medium transition-colors cursor-pointer ${
+                className={`px-3 py-1 rounded text-xs font-semibold transition-colors cursor-pointer ${
                   status === tab.id
-                    ? "bg-teal-600 text-white dark:bg-teal-500 dark:text-slate-950"
+                    ? "bg-red-600 text-white"
                     : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
@@ -119,7 +106,7 @@ export default function GamesPage() {
 
       {loading ? (
         <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-10 text-center text-xs text-[var(--text-muted)]">
-          Loading game slate and win probabilities...
+          Loading NBA scoreboard...
         </div>
       ) : dates.length === 0 ? (
         <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-10 text-center text-xs text-[var(--text-muted)]">
@@ -129,33 +116,30 @@ export default function GamesPage() {
         <div className="space-y-6">
           {dates.map((dt) => (
             <section key={dt} className="space-y-3">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] num">
-                {formatGameDate(dt)} · {grouped[dt].length} {grouped[dt].length === 1 ? "Game" : "Games"}
+              <h2 className="text-xs font-extrabold uppercase tracking-wider text-[var(--text-muted)] num">
+                {formatGameDate(dt)} · {grouped[dt].length}{" "}
+                {grouped[dt].length === 1 ? "Game" : "Games"}
               </h2>
 
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
                 {grouped[dt].map((g) => {
                   const awayPct = Math.round(g.away_win_prob * 100);
                   const homePct = 100 - awayPct;
-                  const favAbbr = g.pred_home_margin >= 0 ? g.home_abbr : g.away_abbr;
-                  const favSpread = -Math.abs(g.pred_home_margin);
 
                   return (
                     <div
                       key={g.game_id}
-                      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 flex flex-col justify-between gap-3"
+                      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 flex flex-col justify-between gap-3 hover:border-red-500/40 transition-colors"
                     >
                       <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-                        <span className="uppercase tracking-wider font-medium">
-                          {g.status === "final" ? "Final" : "Projected"}
+                        <span className="uppercase tracking-wider font-bold">
+                          {g.status === "final" ? "Final" : "Scheduled"}
                         </span>
                         <span className="num">
-                          Line: <strong className="text-[var(--text-primary)]">{favAbbr} {favSpread.toFixed(1)}</strong> · O/U{" "}
-                          {g.pred_total.toFixed(1)}
+                          O/U {g.pred_total.toFixed(1)}
                         </span>
                       </div>
 
-                      {/* Away & Home rows */}
                       <div className="space-y-2">
                         {[
                           {
@@ -163,54 +147,71 @@ export default function GamesPage() {
                             abbr: g.away_abbr,
                             name: g.away_name,
                             color: g.away_color,
-                            power: g.away_power,
+                            record: g.away_record,
                             score: g.away_score,
                             b2b: g.away_b2b,
                             prob: g.away_win_prob,
-                            won: g.status === "final" && (g.away_score ?? 0) > (g.home_score ?? 0),
+                            won:
+                              g.status === "final" &&
+                              (g.away_score ?? 0) > (g.home_score ?? 0),
                           },
                           {
                             side: "HOME",
                             abbr: g.home_abbr,
                             name: g.home_name,
                             color: g.home_color,
-                            power: g.home_power,
+                            record: g.home_record,
                             score: g.home_score,
                             b2b: g.home_b2b,
                             prob: g.home_win_prob,
-                            won: g.status === "final" && (g.home_score ?? 0) > (g.away_score ?? 0),
+                            won:
+                              g.status === "final" &&
+                              (g.home_score ?? 0) > (g.away_score ?? 0),
                           },
                         ].map((row) => (
-                          <div key={row.side} className="flex items-center justify-between gap-2">
+                          <div
+                            key={row.side}
+                            className="flex items-center justify-between gap-2"
+                          >
                             <div className="flex items-center gap-2 min-w-0">
                               <span
-                                className="h-3 w-1.5 rounded-full shrink-0"
+                                className="h-4 w-1.5 rounded-full shrink-0"
                                 style={{ backgroundColor: row.color }}
                               />
-                              <span className="text-xs font-bold w-8">{row.abbr}</span>
-                              <span className="text-xs text-[var(--text-secondary)] truncate">
+                              <Link
+                                href={`/teams/${row.abbr}`}
+                                className="text-xs font-extrabold w-8 hover:text-red-600 dark:hover:text-red-400"
+                              >
+                                {row.abbr}
+                              </Link>
+                              <Link
+                                href={`/teams/${row.abbr}`}
+                                className="text-xs text-[var(--text-secondary)] truncate hover:underline"
+                              >
                                 {row.name}
+                              </Link>
+                              <span className="num text-[10px] text-[var(--text-muted)] shrink-0">
+                                ({row.record})
                               </span>
                               {row.b2b && (
-                                <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                                <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400">
                                   B2B
                                 </span>
                               )}
                             </div>
-                            <div className="flex items-center gap-2.5 shrink-0">
-                              <span className="num text-[11px] text-[var(--text-muted)]">
-                                {fmtSigned(row.power)}
-                              </span>
+                            <div className="shrink-0">
                               {row.score !== null ? (
                                 <span
-                                  className={`num text-sm font-bold w-8 text-right ${
-                                    row.won ? "text-[var(--text-primary)]" : "text-[var(--text-muted)]"
+                                  className={`num text-base font-extrabold ${
+                                    row.won
+                                      ? "text-[var(--text-primary)]"
+                                      : "text-[var(--text-muted)]"
                                   }`}
                                 >
                                   {row.score}
                                 </span>
                               ) : (
-                                <span className="num text-xs font-semibold w-10 text-right">
+                                <span className="num text-xs font-semibold text-[var(--text-secondary)]">
                                   {fmtPct(row.prob, 0)}
                                 </span>
                               )}
@@ -219,42 +220,54 @@ export default function GamesPage() {
                         ))}
                       </div>
 
-                      {/* Win Prob Bar */}
-                      <div className="space-y-1">
-                        <div className="flex justify-between text-[11px] num text-[var(--text-secondary)]">
-                          <span>
-                            {g.away_abbr} {awayPct}%
-                          </span>
-                          <span>
-                            {g.home_abbr} {homePct}%
-                          </span>
+                      {g.status !== "final" && (
+                        <div className="space-y-1">
+                          <div className="flex justify-between text-[10px] num font-semibold text-[var(--text-muted)]">
+                            <span>
+                              {g.away_abbr} {awayPct}%
+                            </span>
+                            <span>
+                              {g.home_abbr} {homePct}%
+                            </span>
+                          </div>
+                          <div className="h-1.5 w-full rounded-full overflow-hidden flex bg-[var(--bg-subtle)]">
+                            <div
+                              style={{
+                                width: `${awayPct}%`,
+                                backgroundColor: g.away_color,
+                              }}
+                              className="h-full"
+                            />
+                            <div
+                              style={{
+                                width: `${homePct}%`,
+                                backgroundColor: g.home_color,
+                              }}
+                              className="h-full"
+                            />
+                          </div>
                         </div>
-                        <div className="h-2 w-full rounded-full overflow-hidden flex bg-[var(--bg-subtle)]">
-                          <div
-                            style={{ width: `${awayPct}%`, backgroundColor: g.away_color }}
-                            className="h-full opacity-85"
-                          />
-                          <div
-                            style={{ width: `${homePct}%`, backgroundColor: g.home_color }}
-                            className="h-full opacity-85"
-                          />
-                        </div>
-                      </div>
+                      )}
 
-                      <div className="pt-1 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px]">
-                        <span className="text-[var(--text-muted)] num">ID {g.game_id}</span>
+                      <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px]">
+                        <div className="flex items-center gap-2 text-[var(--text-muted)]">
+                          {g.has_shots && (
+                            <span className="inline-flex items-center gap-1">
+                              <Target className="w-3 h-3" /> Shots
+                            </span>
+                          )}
+                          {g.has_pbp && (
+                            <span className="inline-flex items-center gap-1">
+                              <Activity className="w-3 h-3" /> PBP
+                            </span>
+                          )}
+                        </div>
                         <Link
                           href={`/games/${g.game_id}`}
-                          className="inline-flex items-center gap-1 font-medium text-teal-600 dark:text-teal-400 hover:underline"
+                          className="inline-flex items-center gap-1 font-bold text-red-600 dark:text-red-400 hover:underline"
                         >
-                          {g.has_pbp ? (
-                            <>
-                              <Activity className="w-3 h-3" /> PBP & Win Curve
-                            </>
-                          ) : (
-                            <>Matchup Detail</>
-                          )}
-                          <ChevronRight className="w-3 h-3" />
+                          {g.status === "final" ? "Box Score & Game Center" : "Matchup Preview"}
+                          <ChevronRight className="w-3.5 h-3.5" />
                         </Link>
                       </div>
                     </div>
