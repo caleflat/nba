@@ -26,13 +26,14 @@ def test_health_and_meta(client: TestClient) -> None:
     assert r.status_code == 200
     body = r.json()
     assert body["status"] == "ok"
-    assert body["counts"]["team_ratings"] == 120
+    assert body["counts"]["team_ratings"] == 180
 
     m = client.get("/api/meta")
     assert m.status_code == 200
     meta = m.json()
     assert "2025-26" in meta["seasons"]
     assert "2026-27" in meta["seasons"]
+    assert "rapm_v3" in meta["model_versions"]
     assert "rapm_v2" in meta["model_versions"]
     assert "baseline_v1" in meta["model_versions"]
     assert len(meta["teams"]) == 30

@@ -18,7 +18,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { theme, toggleTheme, season, setSeason, modelVersion, setModelVersion, meta } = useAppContext();
   const seasons = meta?.seasons?.length ? meta.seasons : ["2026-27", "2025-26", "2024-25"];
-  const models = meta?.model_versions?.length ? meta.model_versions : ["rapm_v2", "baseline_v1"];
+  const models = meta?.model_versions?.length ? meta.model_versions : ["rapm_v3", "rapm_v2", "baseline_v1"];
 
   return (
     <div className="min-h-screen flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
@@ -83,7 +83,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               >
                 {models.map((m) => (
                   <option key={m} value={m}>
-                    {m === "rapm_v2" ? "rapm_v2 (Prior RAPM)" : m}
+                    {m === "rapm_v3"
+                      ? "rapm_v3 (Hybrid RAPM)"
+                      : m === "rapm_v2"
+                        ? "rapm_v2 (Prior RAPM)"
+                        : m}
                   </option>
                 ))}
               </select>

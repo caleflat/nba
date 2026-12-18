@@ -27,7 +27,7 @@ class Settings(BaseSettings):
     default_seasons: list[str] = ["2024-25", "2025-26", "2026-27"]
     current_season: str = "2026-27"
     prior_season: str = "2025-26"
-    default_model_version: str = "rapm_v2"
+    default_model_version: str = "rapm_v3"
 
     nba_api_timeout: int = 30
     nba_api_delay_seconds: float = 0.75

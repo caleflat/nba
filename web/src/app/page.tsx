@@ -137,13 +137,13 @@ export default function PlayersLeaderboardPage() {
         cell: (info) => <span className="num text-xs font-semibold">{info.getValue().toFixed(1)}</span>,
       }),
       col.accessor("box_prior", {
-        header: modelVersion === "rapm_v2" ? "SPM" : "BOX",
+        header: modelVersion.startsWith("rapm_") ? "PRIOR" : "BOX",
         cell: (info) => (
           <span className="num text-xs text-[var(--text-secondary)]">{fmtSigned(info.getValue())}</span>
         ),
       }),
       col.accessor("on_off_component", {
-        header: modelVersion === "rapm_v2" ? "RAPM Δ" : "ON/OFF",
+        header: modelVersion.startsWith("rapm_") ? "RAPM Δ" : "ON/OFF",
         cell: (info) => (
           <span className="num text-xs text-[var(--text-secondary)]">{fmtSigned(info.getValue())}</span>
         ),

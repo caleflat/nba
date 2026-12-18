@@ -21,7 +21,7 @@ const AppContext = createContext<AppContextValue | null>(null);
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [theme, setTheme] = useState<Theme>("dark");
   const [season, setSeason] = useState<string>("2026-27");
-  const [modelVersion, setModelVersion] = useState<string>("rapm_v2");
+  const [modelVersion, setModelVersion] = useState<string>("rapm_v3");
   const [meta, setMeta] = useState<MetaResponse | null>(null);
 
   useEffect(() => {
@@ -48,9 +48,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setModelVersion((prev) =>
             m.model_versions.includes(prev)
               ? prev
-              : m.model_versions.includes("rapm_v2")
-                ? "rapm_v2"
-                : m.model_versions[0]
+              : m.model_versions.includes("rapm_v3")
+                ? "rapm_v3"
+                : m.model_versions.includes("rapm_v2")
+                  ? "rapm_v2"
+                  : m.model_versions[0]
           );
         }
       })
