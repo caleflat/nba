@@ -2,75 +2,68 @@
 
 import React, { use, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, MapPin, RefreshCw } from "lucide-react";
+import { ArrowLeft, RefreshCw } from "lucide-react";
 import { useAppContext } from "@/components/AppProvider";
 import { ShotChartSVG } from "@/components/ShotChartSVG";
 import { TeamLogo } from "@/components/TeamLogo";
 import { api, fmtPct, fmtSigned, formatGameDate } from "@/lib/api";
 import type { BoxScoreTeam, GameDetailResponse, PbpEvent } from "@/lib/types";
 
-function BoxScoreTable({
-  team,
-  color,
-}: {
-  team: BoxScoreTeam;
-  color: string;
-}) {
+function BoxScoreTable({ team, color }: { team: BoxScoreTeam; color: string }) {
   const starters = team.players.filter((p) => p.starter);
   const bench = team.players.filter((p) => !p.starter);
   const ts = team.team_stats;
 
   const renderGroup = (label: string, list: typeof team.players) => (
     <>
-      <tr className="bg-[var(--bg-subtle)]/50">
+      <tr className="bg-[var(--bg-subtle)] border-y border-[var(--border-subtle)]">
         <td
           colSpan={14}
-          className="px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]"
+          className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]"
         >
           {label}
         </td>
       </tr>
       {list.map((p) => (
-        <tr key={p.player_id} className="hover:bg-[var(--bg-subtle)]/45 transition-colors">
-          <td className="px-3 py-2 whitespace-nowrap">
+        <tr
+          key={p.player_id}
+          className="even:bg-[var(--bg-zebra)] hover:bg-[var(--bg-subtle)]/70"
+        >
+          <td className="px-2 py-1 whitespace-nowrap">
             <Link
               href={`/players/${p.player_id}`}
-              className="font-semibold hover:text-red-600 dark:hover:text-red-400"
+              className="font-semibold text-[var(--accent)] hover:underline"
             >
               {p.name}
             </Link>
             {p.position && (
-              <span className="ml-1.5 text-[10px] text-[var(--text-muted)]">
-                {p.position}
-              </span>
+              <span className="ml-1.5 text-[10px] text-[var(--text-muted)]">{p.position}</span>
             )}
           </td>
-          <td className="px-2 py-2 text-right num text-[var(--text-secondary)]">
-            {p.minutes}
-          </td>
-          <td className="px-2 py-2 text-right num font-extrabold">{p.pts}</td>
-          <td className="px-2 py-2 text-right num">{p.reb}</td>
-          <td className="px-2 py-2 text-right num">{p.ast}</td>
-          <td className="px-2 py-2 text-right num">{p.stl}</td>
-          <td className="px-2 py-2 text-right num">{p.blk}</td>
-          <td className="px-2 py-2 text-right num text-[var(--text-secondary)]">
+          <td className="px-1.5 py-1 text-right num text-[var(--text-secondary)]">{p.minutes}</td>
+          <td className="px-1.5 py-1 text-right num font-bold">{p.pts}</td>
+          <td className="px-1.5 py-1 text-right num">{p.reb}</td>
+          <td className="px-1.5 py-1 text-right num">{p.ast}</td>
+          <td className="px-1.5 py-1 text-right num">{p.stl}</td>
+          <td className="px-1.5 py-1 text-right num">{p.blk}</td>
+          <td className="px-1.5 py-1 text-right num text-[var(--text-secondary)]">
             {p.fgm}-{p.fga}
           </td>
-          <td className="px-2 py-2 text-right num text-[var(--text-secondary)]">
+          <td className="px-1.5 py-1 text-right num text-[var(--text-secondary)]">
             {p.fg3m}-{p.fg3a}
           </td>
-          <td className="px-2 py-2 text-right num text-[var(--text-secondary)]">
+          <td className="px-1.5 py-1 text-right num text-[var(--text-secondary)]">
             {p.ftm}-{p.fta}
           </td>
-          <td className="px-2 py-2 text-right num text-[var(--text-muted)]">{p.oreb}</td>
-          <td className="px-2 py-2 text-right num text-[var(--text-muted)]">{p.tov}</td>
-          <td className="px-2 py-2 text-right num text-[var(--text-muted)]">{p.pf}</td>
+          <td className="px-1.5 py-1 text-right num text-[var(--text-muted)]">{p.oreb}</td>
+          <td className="px-1.5 py-1 text-right num text-[var(--text-muted)]">{p.tov}</td>
+          <td className="px-1.5 py-1 text-right num text-[var(--text-muted)]">{p.pf}</td>
           <td
-            className={`px-3 py-2 text-right num font-semibold ${
+            className={`px-2 py-1 text-right num font-semibold ${
               p.plus_minus > 0
-                ? "text-emerald-600 dark:text-emerald-400"
+                ? "text-emerald-700 dark:text-emerald-400"
                 : p.plus_minus < 0
-                  ? "text-rose-600 dark:text-rose-400"
+                  ? "text-rose-700 dark:text-rose-400"
                   : "text-[var(--text-muted)]"
             }`}
           >
@@ -82,64 +75,63 @@ function BoxScoreTable({
   );
 
   return (
-    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden">
-      <div className="h-1.5 w-full" style={{ backgroundColor: color }} />
-      <div className="px-4 py-3 border-b border-[var(--border-subtle)] flex items-center justify-between">
+    <div className="border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+      <div className="px-3 py-2 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] flex items-center justify-between">
         <Link
           href={`/teams/${team.abbr}`}
-          className="text-sm font-extrabold hover:text-red-600 dark:hover:text-red-400 flex items-center gap-2.5"
+          className="text-xs font-bold hover:underline flex items-center gap-2"
         >
-          <TeamLogo abbr={team.abbr} name={team.name} color={color} size={24} />
+          <TeamLogo abbr={team.abbr} name={team.name} color={color} size={18} />
           <span>{team.name}</span>
-          <span className="text-xs font-bold text-[var(--text-muted)]">{team.abbr}</span>
+          <span className="text-[var(--text-muted)] font-normal">({team.abbr})</span>
         </Link>
-        <span className="num text-base font-black">{team.score}</span>
+        <span className="num text-sm font-black">{team.score}</span>
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-left text-xs">
+        <table className="w-full border-collapse text-left text-[12px]">
           <thead>
-            <tr className="border-b border-[var(--border-subtle)] text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-              <th className="px-3 py-2">Player</th>
-              <th className="px-2 py-2 text-right">MIN</th>
-              <th className="px-2 py-2 text-right">PTS</th>
-              <th className="px-2 py-2 text-right">REB</th>
-              <th className="px-2 py-2 text-right">AST</th>
-              <th className="px-2 py-2 text-right">STL</th>
-              <th className="px-2 py-2 text-right">BLK</th>
-              <th className="px-2 py-2 text-right">FG</th>
-              <th className="px-2 py-2 text-right">3PT</th>
-              <th className="px-2 py-2 text-right">FT</th>
-              <th className="px-2 py-2 text-right">OREB</th>
-              <th className="px-2 py-2 text-right">TO</th>
-              <th className="px-2 py-2 text-right">PF</th>
-              <th className="px-3 py-2 text-right">+/-</th>
+            <tr className="border-b border-[var(--border-subtle)] text-[10px] font-bold uppercase text-[var(--text-muted)] bg-[var(--bg-surface)]">
+              <th className="px-2 py-1.5">Player</th>
+              <th className="px-1.5 py-1.5 text-right">MP</th>
+              <th className="px-1.5 py-1.5 text-right">PTS</th>
+              <th className="px-1.5 py-1.5 text-right">TRB</th>
+              <th className="px-1.5 py-1.5 text-right">AST</th>
+              <th className="px-1.5 py-1.5 text-right">STL</th>
+              <th className="px-1.5 py-1.5 text-right">BLK</th>
+              <th className="px-1.5 py-1.5 text-right">FG</th>
+              <th className="px-1.5 py-1.5 text-right">3P</th>
+              <th className="px-1.5 py-1.5 text-right">FT</th>
+              <th className="px-1.5 py-1.5 text-right">ORB</th>
+              <th className="px-1.5 py-1.5 text-right">TOV</th>
+              <th className="px-1.5 py-1.5 text-right">PF</th>
+              <th className="px-2 py-1.5 text-right">+/-</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[var(--border-subtle)]">
+          <tbody className="divide-y divide-[var(--border-subtle)]/60">
             {starters.length > 0 && renderGroup("Starters", starters)}
-            {bench.length > 0 && renderGroup("Bench", bench)}
-            <tr className="bg-[var(--bg-subtle)]/80 font-extrabold">
-              <td className="px-3 py-2.5">TEAM TOTALS</td>
-              <td className="px-2 py-2.5 text-right num">—</td>
-              <td className="px-2 py-2.5 text-right num">{team.score}</td>
-              <td className="px-2 py-2.5 text-right num">{ts.reb}</td>
-              <td className="px-2 py-2.5 text-right num">{ts.ast}</td>
-              <td className="px-2 py-2.5 text-right num">{ts.stl}</td>
-              <td className="px-2 py-2.5 text-right num">{ts.blk}</td>
-              <td className="px-2 py-2.5 text-right num">
+            {bench.length > 0 && renderGroup("Reserves", bench)}
+            <tr className="bg-[var(--bg-subtle)] font-bold border-t border-[var(--border-strong)]">
+              <td className="px-2 py-1.5">Team Totals</td>
+              <td className="px-1.5 py-1.5 text-right num">240</td>
+              <td className="px-1.5 py-1.5 text-right num">{team.score}</td>
+              <td className="px-1.5 py-1.5 text-right num">{ts.reb}</td>
+              <td className="px-1.5 py-1.5 text-right num">{ts.ast}</td>
+              <td className="px-1.5 py-1.5 text-right num">{ts.stl}</td>
+              <td className="px-1.5 py-1.5 text-right num">{ts.blk}</td>
+              <td className="px-1.5 py-1.5 text-right num">
                 {ts.fgm}-{ts.fga} ({fmtPct(ts.fg_pct, 0)})
               </td>
-              <td className="px-2 py-2.5 text-right num">
+              <td className="px-1.5 py-1.5 text-right num">
                 {ts.fg3m}-{ts.fg3a} ({fmtPct(ts.fg3_pct, 0)})
               </td>
-              <td className="px-2 py-2.5 text-right num">
+              <td className="px-1.5 py-1.5 text-right num">
                 {ts.ftm}-{ts.fta}
               </td>
-              <td className="px-2 py-2.5 text-right num">{ts.oreb}</td>
-              <td className="px-2 py-2.5 text-right num">{ts.tov}</td>
-              <td className="px-2 py-2.5 text-right num">{ts.pf}</td>
-              <td className="px-3 py-2.5 text-right num">—</td>
+              <td className="px-1.5 py-1.5 text-right num">{ts.oreb}</td>
+              <td className="px-1.5 py-1.5 text-right num">{ts.tov}</td>
+              <td className="px-1.5 py-1.5 text-right num">{ts.pf}</td>
+              <td className="px-2 py-1.5 text-right num">—</td>
             </tr>
           </tbody>
         </table>
@@ -179,7 +171,7 @@ export default function GameDetailPage({
       const incoming = res.pbp.filter((e) => e.event_num > prevMax).map((e) => e.event_num);
       if (incoming.length > 0 && prevMax > 0) {
         setNewEventNums(new Set(incoming));
-        window.setTimeout(() => setNewEventNums(new Set()), 3000);
+        window.setTimeout(() => setNewEventNums(new Set()), 2800);
       }
       prevMaxEventRef.current = res.pbp[res.pbp.length - 1].event_num;
     } else if (res.pbp.length > 0) {
@@ -194,11 +186,8 @@ export default function GameDetailPage({
       .getGameDetail(id, force)
       .then((res) => {
         applyGameUpdate(res, force);
-        if (!res.boxscore && res.pbp.length > 0) {
-          setTab("winprob");
-        } else if (!res.boxscore && res.shots) {
-          setTab("shots");
-        }
+        if (!res.boxscore && res.pbp.length > 0) setTab("winprob");
+        else if (!res.boxscore && res.shots) setTab("shots");
       })
       .catch((err: Error) => {
         if (!force) setError(err.message);
@@ -224,11 +213,8 @@ export default function GameDetailPage({
       .then((res) => {
         if (!cancelled) {
           applyGameUpdate(res, false);
-          if (!res.boxscore && res.pbp.length > 0) {
-            setTab("winprob");
-          } else if (!res.boxscore && res.shots) {
-            setTab("shots");
-          }
+          if (!res.boxscore && res.pbp.length > 0) setTab("winprob");
+          else if (!res.boxscore && res.shots) setTab("shots");
         }
       })
       .catch((err: Error) => {
@@ -242,7 +228,6 @@ export default function GameDetailPage({
     };
   }, [id]);
 
-  // Auto-poll live box score, play-by-play, and win probability every 6s while LIVE
   const isLive = data?.game.status === "live";
   useEffect(() => {
     if (!isLive) return;
@@ -262,7 +247,6 @@ export default function GameDetailPage({
     };
   }, [id, isLive]);
 
-  // Also refresh immediately when the global WebSocket flashes a score change for this game
   const thisGameFlashed = Boolean(scoreFlash[id]?.home || scoreFlash[id]?.away);
   useEffect(() => {
     if (!thisGameFlashed || !isLive) return;
@@ -279,19 +263,15 @@ export default function GameDetailPage({
   }, [id, isLive, thisGameFlashed]);
 
   if (loading) {
-    return (
-      <div className="p-10 text-center text-xs text-[var(--text-muted)]">
-        Loading Game Center...
-      </div>
-    );
+    return <div className="py-8 text-xs text-[var(--text-muted)]">Loading box score...</div>;
   }
   if (error || !data) {
     return (
-      <div className="space-y-3">
-        <Link href="/games" className="inline-flex items-center gap-1 text-xs text-red-600 dark:text-red-400">
+      <div className="space-y-2">
+        <Link href="/games" className="inline-flex items-center gap-1 text-xs text-[var(--accent)] hover:underline">
           <ArrowLeft className="w-3.5 h-3.5" /> Back to Scores
         </Link>
-        <div className="text-sm text-rose-500">Could not load game {id}: {error}</div>
+        <div className="text-xs text-rose-600">Could not load game {id}: {error}</div>
       </div>
     );
   }
@@ -299,8 +279,8 @@ export default function GameDetailPage({
   const { game, boxscore, pbp, shots } = data;
   const maxSec = Math.max(2880, ...pbp.map((e) => e.seconds_elapsed));
   const w = 820;
-  const h = 240;
-  const pad = { top: 20, right: 20, bottom: 30, left: 44 };
+  const h = 230;
+  const pad = { top: 18, right: 18, bottom: 28, left: 42 };
   const xScale = (s: number) => pad.left + (s / maxSec) * (w - pad.left - pad.right);
   const yScale = (wp: number) => pad.top + (1 - wp) * (h - pad.top - pad.bottom);
 
@@ -322,27 +302,28 @@ export default function GameDetailPage({
       : shots?.shots ?? [];
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-center justify-between gap-3">
+    <div className="space-y-4">
+      {/* Top breadcrumb & refresh */}
+      <div className="flex items-center justify-between text-xs">
         <Link
           href="/games"
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          className="inline-flex items-center gap-1 text-[var(--accent)] hover:underline font-medium"
         >
-          <ArrowLeft className="w-3.5 h-3.5" /> Back to NBA Scores
+          <ArrowLeft className="w-3.5 h-3.5" /> Scores
         </Link>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-3">
           {game.status === "live" && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-red-500/15 text-red-600 dark:text-red-400">
-              <span className="h-1.5 w-1.5 rounded-full bg-red-500 animate-pulse" />
-              Live · Auto-updating
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase text-red-600 dark:text-red-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-red-600 animate-pulse" />
+              Live
             </span>
           )}
           <button
             type="button"
             onClick={() => void fetchLatest(true)}
             disabled={refreshing}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1 px-2 py-0.5 border border-[var(--border-subtle)] text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer disabled:opacity-50"
           >
             <RefreshCw className={`w-3 h-3 ${refreshing ? "animate-spin" : ""}`} />
             Refresh
@@ -350,172 +331,120 @@ export default function GameDetailPage({
         </div>
       </div>
 
-      {/* ESPN Broadcast Scoreboard Banner */}
-      <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden shadow-2xs">
-        <div className="flex h-1.5 w-full">
-          <div className="flex-1" style={{ backgroundColor: game.away_color }} />
-          <div className="flex-1" style={{ backgroundColor: game.home_color }} />
-        </div>
-
-        <div className="px-5 py-6 sm:px-8 space-y-5">
-          <div className="max-w-4xl mx-auto grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] items-center gap-6">
-            {/* Away Team */}
-            <Link
-              href={`/teams/${game.away_abbr}`}
-              className="flex items-center justify-between md:justify-end gap-4 group"
-            >
-              <div className="flex items-center gap-3.5 min-w-0">
-                <TeamLogo
-                  abbr={game.away_abbr}
-                  name={game.away_name}
-                  color={game.away_color}
-                  size={52}
-                />
-                <div className="min-w-0 md:text-right">
-                  <div className="text-base sm:text-lg font-black leading-tight truncate group-hover:text-red-600 dark:group-hover:text-red-400">
-                    {game.away_name}
-                  </div>
-                  <div className="text-xs font-semibold text-[var(--text-muted)] num mt-0.5">
-                    {game.away_record} · Away
-                  </div>
+      {/* Compact Classic Scoreboard Header */}
+      <div className="border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          {/* Matchup & Scores */}
+          <div className="flex flex-wrap items-center gap-5 sm:gap-8">
+            <Link href={`/teams/${game.away_abbr}`} className="flex items-center gap-2.5 group">
+              <TeamLogo abbr={game.away_abbr} name={game.away_name} color={game.away_color} size={38} />
+              <div>
+                <div className="text-sm font-bold leading-tight group-hover:underline">
+                  {game.away_name}
                 </div>
+                <div className="text-[11px] text-[var(--text-muted)] num">{game.away_record}</div>
               </div>
-              <div
-                className={`num text-4xl sm:text-5xl font-black tracking-tight shrink-0 px-2 rounded-lg transition-colors duration-500 ${
-                  scoreFlash[id]?.away ? "bg-emerald-500/25 text-emerald-600 dark:text-emerald-300" : ""
+              <span
+                className={`num text-3xl font-black ml-2 px-1 transition-colors duration-500 ${
+                  scoreFlash[id]?.away ? "bg-emerald-500/25 text-emerald-700 dark:text-emerald-300" : ""
                 }`}
               >
                 {game.away_score !== null ? game.away_score : fmtPct(game.away_win_prob, 0)}
-              </div>
+              </span>
             </Link>
 
-            {/* Center Status */}
-            <div className="flex flex-col items-center justify-center text-center px-4 md:border-x border-[var(--border-subtle)] space-y-1.5 min-w-[170px]">
+            <div className="text-center border-x border-[var(--border-subtle)] px-4">
               <div
-                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-extrabold uppercase tracking-wider ${
+                className={`text-xs font-extrabold uppercase ${
                   game.status === "live"
-                    ? "bg-red-500/15 text-red-600 dark:text-red-400"
-                    : "bg-[var(--bg-subtle)] text-[var(--text-secondary)]"
+                    ? "text-red-600 dark:text-red-400"
+                    : "text-[var(--text-primary)]"
                 }`}
               >
-                {game.status === "live" && (
-                  <span className="h-1.5 w-1.5 rounded-full bg-red-500 animate-pulse" />
-                )}
                 {boxscore?.status_text || game.status.toUpperCase()}
               </div>
-              <div className="text-[11px] font-medium text-[var(--text-muted)] num">
+              <div className="text-[11px] text-[var(--text-muted)] num">
                 {formatGameDate(game.game_date)}
               </div>
-              {boxscore?.arena && (
-                <div className="inline-flex items-center gap-1 text-[10px] text-[var(--text-muted)] max-w-[200px] truncate">
-                  <MapPin className="w-3 h-3 shrink-0" />
-                  <span className="truncate">{boxscore.arena}</span>
-                </div>
-              )}
             </div>
 
-            {/* Home Team */}
-            <Link
-              href={`/teams/${game.home_abbr}`}
-              className="flex items-center justify-between md:justify-start gap-4 group"
-            >
-              <div
-                className={`num text-4xl sm:text-5xl font-black tracking-tight shrink-0 px-2 rounded-lg transition-colors duration-500 ${
-                  scoreFlash[id]?.home ? "bg-emerald-500/25 text-emerald-600 dark:text-emerald-300" : ""
+            <Link href={`/teams/${game.home_abbr}`} className="flex items-center gap-2.5 group">
+              <span
+                className={`num text-3xl font-black mr-2 px-1 transition-colors duration-500 ${
+                  scoreFlash[id]?.home ? "bg-emerald-500/25 text-emerald-700 dark:text-emerald-300" : ""
                 }`}
               >
                 {game.home_score !== null ? game.home_score : fmtPct(game.home_win_prob, 0)}
-              </div>
-              <div className="flex items-center gap-3.5 min-w-0">
-                <div className="min-w-0 text-left">
-                  <div className="text-base sm:text-lg font-black leading-tight truncate group-hover:text-red-600 dark:group-hover:text-red-400">
-                    {game.home_name}
-                  </div>
-                  <div className="text-xs font-semibold text-[var(--text-muted)] num mt-0.5">
-                    {game.home_record} · Home
-                  </div>
+              </span>
+              <div>
+                <div className="text-sm font-bold leading-tight group-hover:underline">
+                  {game.home_name}
                 </div>
-                <TeamLogo
-                  abbr={game.home_abbr}
-                  name={game.home_name}
-                  color={game.home_color}
-                  size={52}
-                />
+                <div className="text-[11px] text-[var(--text-muted)] num">{game.home_record}</div>
               </div>
+              <TeamLogo abbr={game.home_abbr} name={game.home_name} color={game.home_color} size={38} />
             </Link>
           </div>
 
-          {/* Quarter-by-Quarter Linescore */}
+          {/* Inline Quarter Linescore */}
           {boxscore && boxscore.away.periods.length > 0 && (
-            <div className="max-w-md mx-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] overflow-hidden">
-              <table className="w-full text-xs text-center border-collapse">
-                <thead>
-                  <tr className="border-b border-[var(--border-subtle)] text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                    <th className="px-3.5 py-2 text-left">Team</th>
-                    {boxscore.away.periods.map((p) => (
-                      <th key={p.period} className="px-2.5 py-2 num">
-                        {p.period <= 4 ? `Q${p.period}` : `OT${p.period - 4}`}
-                      </th>
-                    ))}
-                    <th className="px-3.5 py-2 font-extrabold text-[var(--text-primary)]">T</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-subtle)] num">
-                  <tr>
-                    <td className="px-3.5 py-2 text-left">
-                      <span className="inline-flex items-center gap-2 font-bold">
-                        <TeamLogo abbr={game.away_abbr} color={game.away_color} size={18} />
-                        {game.away_abbr}
-                      </span>
+            <table className="border border-[var(--border-subtle)] text-[11px] text-center border-collapse shrink-0">
+              <thead>
+                <tr className="bg-[var(--bg-subtle)] border-b border-[var(--border-subtle)] text-[10px] font-bold uppercase text-[var(--text-muted)]">
+                  <th className="px-2.5 py-1 text-left">Team</th>
+                  {boxscore.away.periods.map((p) => (
+                    <th key={p.period} className="px-2 py-1 num">
+                      {p.period <= 4 ? `Q${p.period}` : `OT${p.period - 4}`}
+                    </th>
+                  ))}
+                  <th className="px-2.5 py-1 text-[var(--text-primary)]">T</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border-subtle)] num">
+                <tr>
+                  <td className="px-2.5 py-1 text-left font-bold">{game.away_abbr}</td>
+                  {boxscore.away.periods.map((p) => (
+                    <td key={p.period} className="px-2 py-1 text-[var(--text-secondary)]">
+                      {p.score}
                     </td>
-                    {boxscore.away.periods.map((p) => (
-                      <td key={p.period} className="px-2.5 py-2 text-[var(--text-secondary)]">
-                        {p.score}
-                      </td>
-                    ))}
-                    <td className="px-3.5 py-2 font-black">{boxscore.away.score}</td>
-                  </tr>
-                  <tr>
-                    <td className="px-3.5 py-2 text-left">
-                      <span className="inline-flex items-center gap-2 font-bold">
-                        <TeamLogo abbr={game.home_abbr} color={game.home_color} size={18} />
-                        {game.home_abbr}
-                      </span>
+                  ))}
+                  <td className="px-2.5 py-1 font-black">{boxscore.away.score}</td>
+                </tr>
+                <tr>
+                  <td className="px-2.5 py-1 text-left font-bold">{game.home_abbr}</td>
+                  {boxscore.home.periods.map((p) => (
+                    <td key={p.period} className="px-2 py-1 text-[var(--text-secondary)]">
+                      {p.score}
                     </td>
-                    {boxscore.home.periods.map((p) => (
-                      <td key={p.period} className="px-2.5 py-2 text-[var(--text-secondary)]">
-                        {p.score}
-                      </td>
-                    ))}
-                    <td className="px-3.5 py-2 font-black">{boxscore.home.score}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+                  ))}
+                  <td className="px-2.5 py-1 font-black">{boxscore.home.score}</td>
+                </tr>
+              </tbody>
+            </table>
           )}
         </div>
       </div>
 
-      {/* Split-Screen GameCast Layout: Left (Box Score / Win Prob / Shot Chart) | Right (Sticky Live Play-by-Play) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        {/* Main Left Column */}
-        <div className="xl:col-span-8 space-y-5 min-w-0">
-          <div className="inline-flex rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5">
+      {/* Split Layout: Main (8 cols) | Sticky Live Play-by-Play (4 cols) */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+        <div className="xl:col-span-8 space-y-4 min-w-0">
+          {/* Underline Tabs */}
+          <div className="flex items-center gap-5 border-b border-[var(--border-subtle)]">
             {(
               [
-                { id: "boxscore", label: "Box Score & Team Stats" },
+                { id: "boxscore", label: "Box Score" },
                 { id: "winprob", label: "Win Probability" },
-                { id: "shots", label: "Game Shot Chart" },
+                { id: "shots", label: "Shot Chart" },
               ] as const
             ).map((t) => (
               <button
                 key={t.id}
                 type="button"
                 onClick={() => setTab(t.id)}
-                className={`px-3.5 py-1.5 rounded text-xs font-semibold transition-colors cursor-pointer ${
+                className={`pb-2 text-xs font-bold border-b-2 transition-colors cursor-pointer ${
                   tab === t.id
-                    ? "bg-red-600 text-white"
-                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    ? "border-[var(--text-primary)] text-[var(--text-primary)]"
+                    : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 {t.label}
@@ -523,297 +452,257 @@ export default function GameDetailPage({
             ))}
           </div>
 
-      {/* TAB 1: Full Box Score & Team Comparison */}
-      {tab === "boxscore" && (
-        <div className="space-y-5">
-          {!boxscore ? (
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-8 text-center text-xs text-[var(--text-muted)]">
-              Box score becomes available once tip-off begins on NBA Live Data.
-            </div>
-          ) : (
-            <>
-              {/* Team Comparison Card */}
-              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
-                <div className="max-w-3xl mx-auto">
-                  <div className="flex items-center justify-between text-xs font-extrabold pb-3 mb-4 border-b border-[var(--border-subtle)]">
-                    <span className="inline-flex items-center gap-2">
-                      <TeamLogo abbr={game.away_abbr} color={game.away_color} size={24} />
-                      <span>{game.away_name}</span>
-                    </span>
-                    <span className="text-[10px] font-bold uppercase tracking-widest text-[var(--text-muted)]">
-                      Team Stats
-                    </span>
-                    <span className="inline-flex items-center gap-2">
-                      <span>{game.home_name}</span>
-                      <TeamLogo abbr={game.home_abbr} color={game.home_color} size={24} />
-                    </span>
+          {tab === "boxscore" && (
+            <div className="space-y-4">
+              {!boxscore ? (
+                <div className="border border-[var(--border-subtle)] p-6 text-xs text-[var(--text-muted)]">
+                  Box score populates at tip-off.
+                </div>
+              ) : (
+                <>
+                  <BoxScoreTable team={boxscore.away} color={game.away_color} />
+                  <BoxScoreTable team={boxscore.home} color={game.home_color} />
+
+                  {/* Compact Classic Team Comparison Table */}
+                  <div className="border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+                    <div className="px-3 py-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+                      Team Comparison
+                    </div>
+                    <table className="w-full border-collapse text-[12px]">
+                      <thead>
+                        <tr className="border-b border-[var(--border-subtle)] text-[10px] font-bold uppercase text-[var(--text-muted)]">
+                          <th className="px-3 py-1.5 text-left">Category</th>
+                          <th className="px-3 py-1.5 text-right">{game.away_abbr}</th>
+                          <th className="px-3 py-1.5 text-right">{game.home_abbr}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border-subtle)]/60 num">
+                        {[
+                          {
+                            label: "Field Goals",
+                            a: `${boxscore.away.team_stats.fgm}-${boxscore.away.team_stats.fga} (${fmtPct(boxscore.away.team_stats.fg_pct)})`,
+                            h: `${boxscore.home.team_stats.fgm}-${boxscore.home.team_stats.fga} (${fmtPct(boxscore.home.team_stats.fg_pct)})`,
+                            aWin: boxscore.away.team_stats.fg_pct > boxscore.home.team_stats.fg_pct,
+                            hWin: boxscore.home.team_stats.fg_pct > boxscore.away.team_stats.fg_pct,
+                          },
+                          {
+                            label: "3-Pointers",
+                            a: `${boxscore.away.team_stats.fg3m}-${boxscore.away.team_stats.fg3a} (${fmtPct(boxscore.away.team_stats.fg3_pct)})`,
+                            h: `${boxscore.home.team_stats.fg3m}-${boxscore.home.team_stats.fg3a} (${fmtPct(boxscore.home.team_stats.fg3_pct)})`,
+                            aWin: boxscore.away.team_stats.fg3_pct > boxscore.home.team_stats.fg3_pct,
+                            hWin: boxscore.home.team_stats.fg3_pct > boxscore.away.team_stats.fg3_pct,
+                          },
+                          {
+                            label: "Free Throws",
+                            a: `${boxscore.away.team_stats.ftm}-${boxscore.away.team_stats.fta} (${fmtPct(boxscore.away.team_stats.ft_pct)})`,
+                            h: `${boxscore.home.team_stats.ftm}-${boxscore.home.team_stats.fta} (${fmtPct(boxscore.home.team_stats.ft_pct)})`,
+                            aWin: boxscore.away.team_stats.ft_pct > boxscore.home.team_stats.ft_pct,
+                            hWin: boxscore.home.team_stats.ft_pct > boxscore.away.team_stats.ft_pct,
+                          },
+                          {
+                            label: "Rebounds (ORB)",
+                            a: `${boxscore.away.team_stats.reb} (${boxscore.away.team_stats.oreb})`,
+                            h: `${boxscore.home.team_stats.reb} (${boxscore.home.team_stats.oreb})`,
+                            aWin: boxscore.away.team_stats.reb > boxscore.home.team_stats.reb,
+                            hWin: boxscore.home.team_stats.reb > boxscore.away.team_stats.reb,
+                          },
+                          {
+                            label: "Assists",
+                            a: String(boxscore.away.team_stats.ast),
+                            h: String(boxscore.home.team_stats.ast),
+                            aWin: boxscore.away.team_stats.ast > boxscore.home.team_stats.ast,
+                            hWin: boxscore.home.team_stats.ast > boxscore.away.team_stats.ast,
+                          },
+                          {
+                            label: "Turnovers",
+                            a: String(boxscore.away.team_stats.tov),
+                            h: String(boxscore.home.team_stats.tov),
+                            aWin: boxscore.away.team_stats.tov < boxscore.home.team_stats.tov,
+                            hWin: boxscore.home.team_stats.tov < boxscore.away.team_stats.tov,
+                          },
+                          {
+                            label: "Points in Paint",
+                            a: String(boxscore.away.team_stats.pts_in_paint),
+                            h: String(boxscore.home.team_stats.pts_in_paint),
+                            aWin: boxscore.away.team_stats.pts_in_paint > boxscore.home.team_stats.pts_in_paint,
+                            hWin: boxscore.home.team_stats.pts_in_paint > boxscore.away.team_stats.pts_in_paint,
+                          },
+                          {
+                            label: "Bench Points",
+                            a: String(boxscore.away.team_stats.bench_pts),
+                            h: String(boxscore.home.team_stats.bench_pts),
+                            aWin: boxscore.away.team_stats.bench_pts > boxscore.home.team_stats.bench_pts,
+                            hWin: boxscore.home.team_stats.bench_pts > boxscore.away.team_stats.bench_pts,
+                          },
+                        ].map((row) => (
+                          <tr key={row.label} className="even:bg-[var(--bg-zebra)]">
+                            <td className="px-3 py-1 text-[var(--text-secondary)]">{row.label}</td>
+                            <td className={`px-3 py-1 text-right ${row.aWin ? "font-bold" : ""}`}>
+                              {row.a}
+                            </td>
+                            <td className={`px-3 py-1 text-right ${row.hWin ? "font-bold" : ""}`}>
+                              {row.h}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-x-10 gap-y-3.5 text-xs">
-                  {[
-                    {
-                      label: "FG%",
-                      a: boxscore.away.team_stats.fg_pct,
-                      h: boxscore.home.team_stats.fg_pct,
-                      aTxt: `${fmtPct(boxscore.away.team_stats.fg_pct)} (${boxscore.away.team_stats.fgm}/${boxscore.away.team_stats.fga})`,
-                      hTxt: `${fmtPct(boxscore.home.team_stats.fg_pct)} (${boxscore.home.team_stats.fgm}/${boxscore.home.team_stats.fga})`,
-                    },
-                    {
-                      label: "3P%",
-                      a: boxscore.away.team_stats.fg3_pct,
-                      h: boxscore.home.team_stats.fg3_pct,
-                      aTxt: `${fmtPct(boxscore.away.team_stats.fg3_pct)} (${boxscore.away.team_stats.fg3m}/${boxscore.away.team_stats.fg3a})`,
-                      hTxt: `${fmtPct(boxscore.home.team_stats.fg3_pct)} (${boxscore.home.team_stats.fg3m}/${boxscore.home.team_stats.fg3a})`,
-                    },
-                    {
-                      label: "Rebounds",
-                      a: boxscore.away.team_stats.reb,
-                      h: boxscore.home.team_stats.reb,
-                      aTxt: String(boxscore.away.team_stats.reb),
-                      hTxt: String(boxscore.home.team_stats.reb),
-                    },
-                    {
-                      label: "Assists",
-                      a: boxscore.away.team_stats.ast,
-                      h: boxscore.home.team_stats.ast,
-                      aTxt: String(boxscore.away.team_stats.ast),
-                      hTxt: String(boxscore.home.team_stats.ast),
-                    },
-                    {
-                      label: "Points in Paint",
-                      a: boxscore.away.team_stats.pts_in_paint,
-                      h: boxscore.home.team_stats.pts_in_paint,
-                      aTxt: String(boxscore.away.team_stats.pts_in_paint),
-                      hTxt: String(boxscore.home.team_stats.pts_in_paint),
-                    },
-                    {
-                      label: "Fast Break Pts",
-                      a: boxscore.away.team_stats.fast_break_pts,
-                      h: boxscore.home.team_stats.fast_break_pts,
-                      aTxt: String(boxscore.away.team_stats.fast_break_pts),
-                      hTxt: String(boxscore.home.team_stats.fast_break_pts),
-                    },
-                    {
-                      label: "Bench Points",
-                      a: boxscore.away.team_stats.bench_pts,
-                      h: boxscore.home.team_stats.bench_pts,
-                      aTxt: String(boxscore.away.team_stats.bench_pts),
-                      hTxt: String(boxscore.home.team_stats.bench_pts),
-                    },
-                    {
-                      label: "Turnovers",
-                      a: boxscore.away.team_stats.tov,
-                      h: boxscore.home.team_stats.tov,
-                      aTxt: String(boxscore.away.team_stats.tov),
-                      hTxt: String(boxscore.home.team_stats.tov),
-                    },
-                  ].map((row) => {
-                    const tot = Math.max(0.0001, row.a + row.h);
-                    const aPct = Math.round((row.a / tot) * 100);
-                    return (
-                      <div key={row.label} className="space-y-1">
-                        <div className="flex items-center justify-between num">
-                          <span className="font-bold">{row.aTxt}</span>
-                          <span className="text-[11px] text-[var(--text-muted)]">
-                            {row.label}
-                          </span>
-                          <span className="font-bold">{row.hTxt}</span>
-                        </div>
-                        <div className="h-1.5 rounded-full overflow-hidden flex bg-[var(--bg-subtle)]">
-                          <div
-                            style={{ width: `${aPct}%`, backgroundColor: game.away_color }}
-                            className="h-full"
-                          />
-                          <div
-                            style={{ width: `${100 - aPct}%`, backgroundColor: game.home_color }}
-                            className="h-full"
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
-                  </div>
-                </div>
-              </div>
-
-              <BoxScoreTable team={boxscore.away} color={game.away_color} />
-              <BoxScoreTable team={boxscore.home} color={game.home_color} />
-            </>
-          )}
-        </div>
-      )}
-
-      {/* TAB 2: Win Probability */}
-      {tab === "winprob" && (
-        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-            <div>
-              <h2 className="text-sm font-extrabold">
-                Win Probability ({game.home_abbr} Home)
-              </h2>
-              <p className="text-[11px] text-[var(--text-muted)]">
-                Above 50% favors {game.home_abbr}; below 50% favors {game.away_abbr}.
-              </p>
-            </div>
-            {hoveredEv && (
-              <div className="text-xs px-3 py-1 rounded-md bg-[var(--bg-subtle)] border border-[var(--border-subtle)] num">
-                Q{hoveredEv.period} {hoveredEv.clock} · {game.away_abbr}{" "}
-                {hoveredEv.away_score} - {hoveredEv.home_score} {game.home_abbr} ·{" "}
-                <strong>
-                  {game.home_abbr} {fmtPct(hoveredEv.home_win_prob, 1)}
-                </strong>
-              </div>
-            )}
-          </div>
-
-          {pbp.length === 0 ? (
-            <div className="py-10 text-center text-xs text-[var(--text-muted)]">
-              In-game win probability updates automatically once tip-off begins.
-            </div>
-          ) : (
-            <div className="w-full overflow-x-auto">
-              <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-auto max-h-[280px]">
-                {[0, 720, 1440, 2160, 2880].map((sec, idx) => (
-                  <g key={sec}>
-                    <line
-                      x1={xScale(sec)}
-                      y1={pad.top}
-                      x2={xScale(sec)}
-                      y2={h - pad.bottom}
-                      stroke="currentColor"
-                      className="text-[var(--border-subtle)]"
-                    />
-                    {idx < 4 && (
-                      <text
-                        x={xScale(sec + 360)}
-                        y={h - 10}
-                        textAnchor="middle"
-                        className="fill-[var(--text-muted)] text-[10px] font-medium"
-                      >
-                        Q{idx + 1}
-                      </text>
-                    )}
-                  </g>
-                ))}
-
-                <line
-                  x1={pad.left}
-                  y1={yScale(0.5)}
-                  x2={w - pad.right}
-                  y2={yScale(0.5)}
-                  stroke="currentColor"
-                  strokeDasharray="4 4"
-                  className="text-[var(--text-muted)]"
-                />
-                {[1, 0.75, 0.5, 0.25, 0].map((p) => (
-                  <text
-                    key={p}
-                    x={pad.left - 8}
-                    y={yScale(p) + 3}
-                    textAnchor="end"
-                    className="fill-[var(--text-muted)] text-[10px] num"
-                  >
-                    {Math.round(p * 100)}%
-                  </text>
-                ))}
-
-                <path
-                  d={pathD}
-                  fill="none"
-                  stroke="var(--accent)"
-                  strokeWidth={2.25}
-                  strokeLinejoin="round"
-                />
-
-                {pbp.map((ev) => (
-                  <circle
-                    key={ev.event_num}
-                    cx={xScale(ev.seconds_elapsed)}
-                    cy={yScale(ev.home_win_prob)}
-                    r={hoveredEv?.event_num === ev.event_num ? 5 : 2.5}
-                    fill={
-                      hoveredEv?.event_num === ev.event_num
-                        ? "var(--accent)"
-                        : "transparent"
-                    }
-                    onMouseEnter={() => setHoveredEv(ev)}
-                    className="cursor-pointer"
-                  />
-                ))}
-              </svg>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* TAB 3: Game Shot Chart */}
-      {tab === "shots" && (
-        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-4">
-          {!shots || shots.shots.length === 0 ? (
-            <div className="py-10 text-center text-xs text-[var(--text-muted)]">
-              Shot coordinates are available once this game&apos;s play-by-play is ingested.
-            </div>
-          ) : (
-            <>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-sm font-extrabold">
-                    Game Shot Chart ({filteredShots.length} shots)
-                  </h2>
-                  <p className="text-[11px] text-[var(--text-muted)]">
-                    Toggle between both teams or isolate a single team&apos;s shot locations.
-                  </p>
-                </div>
-                <div className="inline-flex rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-xs">
-                  {["ALL", game.away_abbr, game.home_abbr].map((tm) => (
-                    <button
-                      key={tm}
-                      type="button"
-                      onClick={() => setShotTeamFilter(tm)}
-                      className={`px-3 py-1 rounded font-semibold cursor-pointer ${
-                        shotTeamFilter === tm
-                          ? "bg-red-600 text-white"
-                          : "text-[var(--text-secondary)]"
-                      }`}
-                    >
-                      {tm === "ALL" ? "Both Teams" : tm}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="max-w-2xl mx-auto">
-                <ShotChartSVG shots={filteredShots} zones={shots.zones} mode="scatter" />
-              </div>
-            </>
-          )}
-        </div>
-      )}
-        </div>
-
-        {/* Sticky Live Play-by-Play Right Column */}
-        <aside className="xl:col-span-4 xl:sticky xl:top-20 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden">
-          <div className="px-4 py-3 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              {game.status === "live" && (
-                <span className="h-2 w-2 rounded-full bg-red-500 animate-pulse shrink-0" />
+                </>
               )}
-              <h2 className="text-xs font-extrabold uppercase tracking-wider truncate">
-                {game.status === "live" ? "Live Play-by-Play" : "Play-by-Play"}
+            </div>
+          )}
+
+          {tab === "winprob" && (
+            <div className="border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <div className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+                  Win Probability ({game.home_abbr} Home)
+                </div>
+                {hoveredEv && (
+                  <div className="text-xs num text-[var(--text-secondary)]">
+                    Q{hoveredEv.period} {hoveredEv.clock} · {game.away_abbr} {hoveredEv.away_score}-
+                    {hoveredEv.home_score} {game.home_abbr} ·{" "}
+                    <strong>
+                      {game.home_abbr} {fmtPct(hoveredEv.home_win_prob, 1)}
+                    </strong>
+                  </div>
+                )}
+              </div>
+
+              {pbp.length === 0 ? (
+                <div className="py-10 text-center text-xs text-[var(--text-muted)]">
+                  Available once play-by-play begins.
+                </div>
+              ) : (
+                <div className="w-full overflow-x-auto">
+                  <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-auto max-h-[260px]">
+                    {[0, 720, 1440, 2160, 2880].map((sec, idx) => (
+                      <g key={sec}>
+                        <line
+                          x1={xScale(sec)}
+                          y1={pad.top}
+                          x2={xScale(sec)}
+                          y2={h - pad.bottom}
+                          stroke="currentColor"
+                          className="text-[var(--border-subtle)]"
+                        />
+                        {idx < 4 && (
+                          <text
+                            x={xScale(sec + 360)}
+                            y={h - 10}
+                            textAnchor="middle"
+                            className="fill-[var(--text-muted)] text-[10px]"
+                          >
+                            Q{idx + 1}
+                          </text>
+                        )}
+                      </g>
+                    ))}
+                    <line
+                      x1={pad.left}
+                      y1={yScale(0.5)}
+                      x2={w - pad.right}
+                      y2={yScale(0.5)}
+                      stroke="currentColor"
+                      strokeDasharray="3 3"
+                      className="text-[var(--text-muted)]"
+                    />
+                    {[1, 0.75, 0.5, 0.25, 0].map((p) => (
+                      <text
+                        key={p}
+                        x={pad.left - 8}
+                        y={yScale(p) + 3}
+                        textAnchor="end"
+                        className="fill-[var(--text-muted)] text-[10px] num"
+                      >
+                        {Math.round(p * 100)}%
+                      </text>
+                    ))}
+                    <path
+                      d={pathD}
+                      fill="none"
+                      stroke="var(--accent)"
+                      strokeWidth={2}
+                      strokeLinejoin="round"
+                    />
+                    {pbp.map((ev) => (
+                      <circle
+                        key={ev.event_num}
+                        cx={xScale(ev.seconds_elapsed)}
+                        cy={yScale(ev.home_win_prob)}
+                        r={hoveredEv?.event_num === ev.event_num ? 4.5 : 2.5}
+                        fill={hoveredEv?.event_num === ev.event_num ? "var(--accent)" : "transparent"}
+                        onMouseEnter={() => setHoveredEv(ev)}
+                        className="cursor-pointer"
+                      />
+                    ))}
+                  </svg>
+                </div>
+              )}
+            </div>
+          )}
+
+          {tab === "shots" && (
+            <div className="border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
+              {!shots || shots.shots.length === 0 ? (
+                <div className="py-8 text-center text-xs text-[var(--text-muted)]">
+                  Shot coordinates available for ingested games.
+                </div>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+                      Shots ({filteredShots.length})
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {["ALL", game.away_abbr, game.home_abbr].map((tm) => (
+                        <button
+                          key={tm}
+                          type="button"
+                          onClick={() => setShotTeamFilter(tm)}
+                          className={`px-2 py-0.5 border text-[11px] font-semibold cursor-pointer ${
+                            shotTeamFilter === tm
+                              ? "border-[var(--text-primary)] bg-[var(--text-primary)] text-[var(--bg-canvas)]"
+                              : "border-[var(--border-subtle)] text-[var(--text-secondary)]"
+                          }`}
+                        >
+                          {tm === "ALL" ? "Both" : tm}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="max-w-xl mx-auto">
+                    <ShotChartSVG shots={filteredShots} zones={shots.zones} mode="scatter" />
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Right Sticky Dense Play-by-Play Table */}
+        <aside className="xl:col-span-4 xl:sticky xl:top-14 border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+          <div className="px-3 py-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              {game.status === "live" && (
+                <span className="h-1.5 w-1.5 rounded-full bg-red-600 animate-pulse" />
+              )}
+              <h2 className="text-[11px] font-bold uppercase tracking-wider">
+                Play-by-Play ({visiblePbp.length})
               </h2>
-              <span className="num text-[10px] font-semibold text-[var(--text-muted)]">
-                ({visiblePbp.length})
-              </span>
             </div>
 
-            <div className="inline-flex rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[10px] shrink-0">
+            <div className="flex items-center gap-0.5 text-[10px]">
               {(["ALL", 1, 2, 3, 4] as const).map((q) => (
                 <button
                   key={String(q)}
                   type="button"
                   onClick={() => setPeriodFilter(q)}
-                  className={`px-1.5 py-0.5 rounded font-bold cursor-pointer ${
+                  className={`px-1.5 py-0.5 border font-bold cursor-pointer ${
                     periodFilter === q
-                      ? "bg-red-600 text-white"
-                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      ? "border-[var(--text-primary)] bg-[var(--text-primary)] text-[var(--bg-canvas)]"
+                      : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   {q === "ALL" ? "All" : `Q${q}`}
@@ -823,63 +712,50 @@ export default function GameDetailPage({
           </div>
 
           {visiblePbp.length === 0 ? (
-            <div className="p-8 text-center text-xs text-[var(--text-muted)]">
-              Play-by-play updates stream here live once tip-off begins.
+            <div className="p-6 text-center text-xs text-[var(--text-muted)]">
+              No plays yet.
             </div>
           ) : (
-            <div className="max-h-[680px] overflow-y-auto divide-y divide-[var(--border-subtle)] text-xs">
-              {visiblePbp.map((ev) => {
-                const isNew = newEventNums.has(ev.event_num);
-                const teamColor =
-                  ev.team_abbr === game.home_abbr
-                    ? game.home_color
-                    : ev.team_abbr === game.away_abbr
-                      ? game.away_color
-                      : "#64748b";
-                return (
-                  <div
-                    key={ev.event_num}
-                    className={`px-3.5 py-2.5 flex items-start justify-between gap-3 transition-colors duration-700 ${
-                      isNew
-                        ? "bg-emerald-500/15"
-                        : "hover:bg-[var(--bg-subtle)]/40"
-                    }`}
-                  >
-                    <div className="flex items-start gap-2.5 min-w-0">
-                      <div className="pt-0.5 shrink-0">
-                        {ev.team_abbr ? (
-                          <TeamLogo abbr={ev.team_abbr} color={teamColor} size={18} />
-                        ) : (
-                          <span className="inline-block w-[18px] h-[18px]" />
-                        )}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 text-[10px] font-bold text-[var(--text-muted)] num">
-                          <span>Q{ev.period} {ev.clock}</span>
-                          {ev.team_abbr && <span>· {ev.team_abbr}</span>}
-                          {isNew && (
-                            <span className="px-1 py-0.2 rounded bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-[9px] uppercase">
-                              New
+            <div className="max-h-[680px] overflow-y-auto">
+              <table className="w-full border-collapse text-[11.5px]">
+                <thead>
+                  <tr className="sticky top-0 bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] text-[10px] font-bold uppercase text-[var(--text-muted)]">
+                    <th className="px-2 py-1 text-left">Time</th>
+                    <th className="px-1 py-1 text-left">Play</th>
+                    <th className="px-2 py-1 text-right">Score</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-subtle)]/60">
+                  {visiblePbp.map((ev) => {
+                    const isNew = newEventNums.has(ev.event_num);
+                    return (
+                      <tr
+                        key={ev.event_num}
+                        className={`transition-colors duration-700 ${
+                          isNew
+                            ? "bg-emerald-500/20"
+                            : "even:bg-[var(--bg-zebra)] hover:bg-[var(--bg-subtle)]/70"
+                        }`}
+                      >
+                        <td className="px-2 py-1.5 align-top whitespace-nowrap num text-[11px] text-[var(--text-muted)]">
+                          Q{ev.period} {ev.clock}
+                        </td>
+                        <td className="px-1 py-1.5 align-top leading-snug">
+                          {ev.team_abbr && (
+                            <span className="font-bold mr-1 text-[var(--text-secondary)]">
+                              {ev.team_abbr}
                             </span>
                           )}
-                        </div>
-                        <div className="text-xs leading-snug text-[var(--text-primary)] mt-0.5 break-words">
-                          {ev.description}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="text-right shrink-0 num">
-                      <div className="text-xs font-extrabold">
-                        {ev.away_score}-{ev.home_score}
-                      </div>
-                      <div className="text-[10px] text-[var(--text-muted)]">
-                        {game.home_abbr} {fmtPct(ev.home_win_prob, 0)}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+                          <span>{ev.description}</span>
+                        </td>
+                        <td className="px-2 py-1.5 align-top text-right whitespace-nowrap num font-bold">
+                          {ev.away_score}-{ev.home_score}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
         </aside>

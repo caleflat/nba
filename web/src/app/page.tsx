@@ -2,25 +2,13 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import {
-  ArrowRight,
-  BarChart3,
-  Calendar,
-  Layers,
-  Target,
-  Trophy,
-} from "lucide-react";
 import { useAppContext } from "@/components/AppProvider";
 import { TeamLogo } from "@/components/TeamLogo";
-import { api, fmtSigned } from "@/lib/api";
-import type {
-  LeadersResponse,
-  StandingsResponse,
-  StandingRow,
-} from "@/lib/types";
+import { api, fmtSigned, fmtWinPct } from "@/lib/api";
+import type { LeadersResponse, StandingsResponse, StandingRow } from "@/lib/types";
 
 export default function HomeHubPage() {
-  const { season, scoreboard, wsStatus, scoreFlash } = useAppContext();
+  const { season, scoreboard, scoreFlash } = useAppContext();
   const [standings, setStandings] = useState<StandingsResponse | null>(() =>
     api.peekStandings({ season })
   );
@@ -56,381 +44,276 @@ export default function HomeHubPage() {
     };
   }, [season]);
 
-  const featuredGames = scoreboard?.games?.slice(0, 6) ?? [];
+  const featuredGames = scoreboard?.games?.slice(0, 8) ?? [];
   const confRows: StandingRow[] =
     standingsConf === "East" ? standings?.east ?? [] : standings?.west ?? [];
 
   return (
-    <div className="space-y-6">
-      {/* Main Grid: Left (Scoreboard + Leaders) | Right (Standings + Quick Explore) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-        {/* Left 8 columns */}
-        <div className="xl:col-span-8 space-y-6">
-          {/* Today's / Active Slate */}
-          <section className="space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Calendar className="w-4 h-4 text-red-600 dark:text-red-400" />
-                <h1 className="text-base font-extrabold tracking-tight">
-                  {scoreboard?.source?.startsWith("live_")
-                    ? "Today's NBA Scoreboard"
-                    : "Featured NBA Slate"}
-                </h1>
-                {scoreboard?.game_date && (
-                  <span className="text-xs text-[var(--text-muted)] num">
-                    {scoreboard.game_date}
-                  </span>
-                )}
-                {wsStatus === "connected" && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                    Live Stream
-                  </span>
-                )}
-              </div>
-              <Link
-                href="/games"
-                className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 dark:text-red-400 hover:underline"
-              >
-                Full Schedule <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
+    <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+      {/* Left 8 columns: Scoreboard + League Leaders */}
+      <div className="xl:col-span-8 space-y-5">
+        {/* Today's Scoreboard */}
+        <section className="space-y-2">
+          <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-1.5">
+            <h1 className="text-sm font-black uppercase tracking-wider">
+              Scoreboard {scoreboard?.game_date ? `· ${scoreboard.game_date}` : ""}
+            </h1>
+            <Link
+              href="/games"
+              className="text-xs font-semibold text-[var(--accent)] hover:underline"
+            >
+              All Games →
+            </Link>
+          </div>
+
+          {featuredGames.length === 0 ? (
+            <div className="border border-[var(--border-subtle)] p-4 text-xs text-[var(--text-muted)]">
+              Loading games...
             </div>
-
-            {featuredGames.length === 0 ? (
-              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-xs text-[var(--text-muted)] text-center">
-                Loading today&apos;s NBA games...
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {featuredGames.map((g) => {
-                  const awayWon =
-                    g.status === "final" && (g.away_score ?? 0) > (g.home_score ?? 0);
-                  const homeWon =
-                    g.status === "final" && (g.home_score ?? 0) > (g.away_score ?? 0);
-                  return (
-                    <Link
-                      key={g.game_id}
-                      href={`/games/${g.game_id}`}
-                      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 hover:border-red-500/50 transition-all shadow-2xs flex flex-col justify-between gap-2.5 group"
-                    >
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span
-                          className={`font-bold uppercase tracking-wide ${
-                            g.status === "live"
-                              ? "text-red-600 dark:text-red-400"
-                              : "text-[var(--text-muted)]"
-                          }`}
-                        >
-                          {g.status === "live" ? (
-                            <span className="inline-flex items-center gap-1.5">
-                              <span className="h-1.5 w-1.5 rounded-full bg-red-500 animate-pulse" />
-                              {g.status_text}
-                            </span>
-                          ) : (
-                            g.status_text
-                          )}
-                        </span>
-                        <span className="text-[10px] font-semibold text-[var(--text-muted)] group-hover:text-red-600 dark:group-hover:text-red-400">
-                          Game Center →
-                        </span>
-                      </div>
-
-                      <div className="space-y-1.5">
-                        {[
-                          {
-                            abbr: g.away_abbr,
-                            name: g.away_name,
-                            color: g.away_color,
-                            record: g.away_record,
-                            score: g.away_score,
-                            dim: homeWon,
-                          },
-                          {
-                            abbr: g.home_abbr,
-                            name: g.home_name,
-                            color: g.home_color,
-                            record: g.home_record,
-                            score: g.home_score,
-                            dim: awayWon,
-                          },
-                        ].map((row) => (
-                          <div
-                            key={row.abbr}
-                            className={`flex items-center justify-between gap-2 ${
-                              row.dim ? "opacity-55" : ""
-                            }`}
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <TeamLogo abbr={row.abbr} name={row.name} color={row.color} size={22} />
-                              <span className="text-xs font-extrabold w-8 shrink-0">
-                                {row.abbr}
-                              </span>
-                              <span className="text-[11px] text-[var(--text-muted)] num truncate">
-                                {row.record}
-                              </span>
-                            </div>
-                            <span
-                              className={`num text-sm font-extrabold px-1 rounded transition-colors duration-500 ${
-                                (row.abbr === g.away_abbr && scoreFlash[g.game_id]?.away) ||
-                                (row.abbr === g.home_abbr && scoreFlash[g.game_id]?.home)
-                                  ? "bg-emerald-500/25 text-emerald-600 dark:text-emerald-300"
-                                  : ""
-                              }`}
-                            >
-                              {row.score !== null ? row.score : "—"}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-
-                      {(g.away_leader || g.home_leader) && (
-                        <div className="pt-2 border-t border-[var(--border-subtle)] text-[10px] text-[var(--text-secondary)] truncate">
-                          {g.home_leader
-                            ? `${g.home_leader.name}: ${g.home_leader.points}p ${g.home_leader.rebounds}r ${g.home_leader.assists}a`
-                            : g.away_leader
-                              ? `${g.away_leader.name}: ${g.away_leader.points}p ${g.away_leader.rebounds}r ${g.away_leader.assists}a`
-                              : null}
-                        </div>
-                      )}
-                    </Link>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-
-          {/* Objective NBA League Leaders */}
-          <section className="space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <BarChart3 className="w-4 h-4 text-red-600 dark:text-red-400" />
-                <h2 className="text-base font-extrabold tracking-tight">
-                  {season} NBA League Leaders
-                </h2>
-                {leaders && (
-                  <span className="text-[11px] text-[var(--text-muted)] num">
-                    Min {leaders.min_gp} GP
-                  </span>
-                )}
-              </div>
-              <Link
-                href="/stats"
-                className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 dark:text-red-400 hover:underline"
-              >
-                All Player Stats <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
-            </div>
-
-            {loading || !leaders ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                {Array.from({ length: 6 }).map((_, i) => (
-                  <div
-                    key={i}
-                    className="h-52 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] animate-pulse"
-                  />
-                ))}
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                {leaders.categories.slice(0, 6).map((cat) => (
-                  <div
-                    key={cat.key}
-                    className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden"
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+              {featuredGames.map((g) => {
+                const awayLost =
+                  g.status === "final" && (g.away_score ?? 0) < (g.home_score ?? 0);
+                const homeLost =
+                  g.status === "final" && (g.home_score ?? 0) < (g.away_score ?? 0);
+                return (
+                  <Link
+                    key={g.game_id}
+                    href={`/games/${g.game_id}`}
+                    className="border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] px-2.5 py-2 flex flex-col justify-between gap-1.5"
                   >
-                    <div className="px-4 py-2.5 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 flex items-center justify-between">
-                      <span className="text-xs font-extrabold uppercase tracking-wider">
-                        {cat.label}
-                      </span>
-                      <Link
-                        href={`/stats?sort=${cat.key}`}
-                        className="text-[11px] font-semibold text-[var(--text-secondary)] hover:text-red-600 dark:hover:text-red-400"
-                      >
-                        Full List →
-                      </Link>
-                    </div>
-
-                    <div className="divide-y divide-[var(--border-subtle)]">
-                      {cat.leaders.map((p) => (
-                        <Link
-                          key={p.player_id}
-                          href={`/players/${p.player_id}`}
-                          className="px-4 py-2 flex items-center justify-between gap-2 hover:bg-[var(--bg-subtle)]/50 transition-colors"
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <span
-                              className={`num text-xs font-bold w-4 shrink-0 ${
-                                p.rank === 1
-                                  ? "text-red-600 dark:text-red-400"
-                                  : "text-[var(--text-muted)]"
-                              }`}
-                            >
-                              {p.rank}
-                            </span>
-                            <TeamLogo abbr={p.team_abbr} color={p.team_color} size={20} />
-                            <div className="min-w-0">
-                              <div className="text-xs font-semibold truncate">
-                                {p.full_name}
-                              </div>
-                              <div className="text-[10px] text-[var(--text-muted)]">
-                                {p.team_abbr} · {p.position} · {p.secondary}
-                              </div>
-                            </div>
-                          </div>
-                          <div className="num text-sm font-extrabold shrink-0">
-                            {p.display_value}
-                          </div>
-                        </Link>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-        </div>
-
-        {/* Right 4 columns: Standings Widget + Quick Analytics Tools */}
-        <aside className="xl:col-span-4 space-y-5">
-          {/* Conference Standings Widget */}
-          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden">
-            <div className="px-4 py-3 border-b border-[var(--border-subtle)] flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Trophy className="w-4 h-4 text-red-600 dark:text-red-400" />
-                <h2 className="text-sm font-extrabold tracking-tight">
-                  {season} Standings
-                </h2>
-              </div>
-              <div className="inline-flex rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-[11px]">
-                {(["East", "West"] as const).map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    onClick={() => setStandingsConf(c)}
-                    className={`px-2.5 py-0.5 rounded font-semibold cursor-pointer transition-colors ${
-                      standingsConf === c
-                        ? "bg-red-600 text-white"
-                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                    }`}
-                  >
-                    {c}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                    <th className="px-3 py-2">#</th>
-                    <th className="px-2 py-2">Team</th>
-                    <th className="px-2 py-2 text-right">W-L</th>
-                    <th className="px-2 py-2 text-right">GB</th>
-                    <th className="px-2 py-2 text-right">DIFF</th>
-                    <th className="px-3 py-2 text-right">STRK</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-subtle)]">
-                  {confRows.slice(0, 10).map((t) => (
-                    <tr
-                      key={t.team_id}
-                      className={`hover:bg-[var(--bg-subtle)]/50 transition-colors ${
-                        t.seed === 6
-                          ? "border-b-2 border-b-emerald-500/40"
-                          : t.seed === 10
-                            ? "border-b-2 border-b-amber-500/40"
-                            : ""
+                    <div
+                      className={`text-[10px] font-bold uppercase ${
+                        g.status === "live"
+                          ? "text-red-600 dark:text-red-400"
+                          : "text-[var(--text-muted)]"
                       }`}
                     >
-                      <td className="px-3 py-2 num text-[11px] font-semibold text-[var(--text-muted)]">
-                        {t.seed}
-                      </td>
-                      <td className="px-2 py-2">
-                        <Link
-                          href={`/teams/${t.abbr}`}
-                          className="flex items-center gap-2 font-semibold hover:text-red-600 dark:hover:text-red-400"
+                      {g.status_text}
+                    </div>
+
+                    <div className="space-y-1 text-xs">
+                      {[
+                        {
+                          abbr: g.away_abbr,
+                          name: g.away_name,
+                          color: g.away_color,
+                          record: g.away_record,
+                          score: g.away_score,
+                          dim: awayLost,
+                          flashed: scoreFlash[g.game_id]?.away,
+                        },
+                        {
+                          abbr: g.home_abbr,
+                          name: g.home_name,
+                          color: g.home_color,
+                          record: g.home_record,
+                          score: g.home_score,
+                          dim: homeLost,
+                          flashed: scoreFlash[g.game_id]?.home,
+                        },
+                      ].map((row) => (
+                        <div
+                          key={row.abbr}
+                          className={`flex items-center justify-between gap-1.5 ${
+                            row.dim ? "text-[var(--text-muted)]" : ""
+                          }`}
                         >
-                          <TeamLogo abbr={t.abbr} name={t.name} color={t.primary_color} size={18} />
-                          <span className="truncate">{t.nickname}</span>
-                        </Link>
-                      </td>
-                      <td className="px-2 py-2 text-right num font-semibold">
-                        {t.wins}-{t.losses}
-                      </td>
-                      <td className="px-2 py-2 text-right num text-[var(--text-muted)]">
-                        {t.gb}
-                      </td>
-                      <td
-                        className={`px-2 py-2 text-right num font-semibold ${
-                          t.diff > 0
-                            ? "text-emerald-600 dark:text-emerald-400"
-                            : t.diff < 0
-                              ? "text-rose-600 dark:text-rose-400"
-                              : "text-[var(--text-muted)]"
-                        }`}
-                      >
-                        {fmtSigned(t.diff)}
-                      </td>
-                      <td className="px-3 py-2 text-right num text-[11px] text-[var(--text-secondary)]">
-                        {t.streak}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                          <span className="flex items-center gap-1.5 min-w-0">
+                            <TeamLogo abbr={row.abbr} color={row.color} size={16} />
+                            <span className="font-bold">{row.abbr}</span>
+                            <span className="text-[10px] text-[var(--text-muted)] num">
+                              {row.record}
+                            </span>
+                          </span>
+                          <span
+                            className={`num font-bold px-0.5 transition-colors duration-500 ${
+                              row.flashed ? "bg-emerald-500/25" : ""
+                            }`}
+                          >
+                            {row.score !== null ? row.score : "—"}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </Link>
+                );
+              })}
             </div>
+          )}
+        </section>
 
-            <div className="px-4 py-2.5 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px]">
-              <span className="text-[var(--text-muted)]">
-                Top 6 Playoffs · 7–10 Play-In
-              </span>
-              <Link
-                href="/standings"
-                className="font-semibold text-red-600 dark:text-red-400 hover:underline"
-              >
-                Full Standings →
-              </Link>
+        {/* League Leaders */}
+        <section className="space-y-2">
+          <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-1.5">
+            <div className="flex items-baseline gap-2">
+              <h2 className="text-sm font-black uppercase tracking-wider">
+                {season} League Leaders
+              </h2>
+              {leaders && (
+                <span className="text-[11px] text-[var(--text-muted)] num">
+                  Min {leaders.min_gp} GP
+                </span>
+              )}
             </div>
-          </div>
-
-          {/* Efficiency & Spatial Tools */}
-          <div className="grid grid-cols-1 gap-3">
             <Link
-              href="/shots"
-              className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 hover:border-red-500/50 transition-colors flex items-start gap-3 group"
+              href="/stats"
+              className="text-xs font-semibold text-[var(--accent)] hover:underline"
             >
-              <span className="h-9 w-9 rounded-lg bg-red-500/10 text-red-600 dark:text-red-400 flex items-center justify-center shrink-0">
-                <Target className="w-4 h-4" />
-              </span>
-              <div className="min-w-0">
-                <div className="text-xs font-extrabold group-hover:text-red-600 dark:group-hover:text-red-400">
-                  Interactive Shot Charts
-                </div>
-                <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
-                  Explore 944,000+ official NBA shot locations with hexbin efficiency &amp; zone breakdowns across 5 seasons.
-                </p>
-              </div>
-            </Link>
-
-            <Link
-              href="/lineups"
-              className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 hover:border-red-500/50 transition-colors flex items-start gap-3 group"
-            >
-              <span className="h-9 w-9 rounded-lg bg-red-500/10 text-red-600 dark:text-red-400 flex items-center justify-center shrink-0">
-                <Layers className="w-4 h-4" />
-              </span>
-              <div className="min-w-0">
-                <div className="text-xs font-extrabold group-hover:text-red-600 dark:group-hover:text-red-400">
-                  5-Man Lineup Combinations
-                </div>
-                <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
-                  Compare 2, 3, and 5-player units by Net Rating, Offensive/Defensive Efficiency, and possessions.
-                </p>
-              </div>
+              Full Player Stats →
             </Link>
           </div>
-        </aside>
+
+          {loading || !leaders ? (
+            <div className="border border-[var(--border-subtle)] p-6 text-xs text-[var(--text-muted)]">
+              Loading leaders...
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              {leaders.categories.slice(0, 6).map((cat) => (
+                <div
+                  key={cat.key}
+                  className="border border-[var(--border-subtle)] bg-[var(--bg-surface)]"
+                >
+                  <div className="px-2.5 py-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider">
+                      {cat.label}
+                    </span>
+                    <Link
+                      href={`/stats?sort=${cat.key}`}
+                      className="text-[10px] font-semibold text-[var(--accent)] hover:underline"
+                    >
+                      All
+                    </Link>
+                  </div>
+
+                  <table className="w-full border-collapse text-[12px]">
+                    <tbody className="divide-y divide-[var(--border-subtle)]/60">
+                      {cat.leaders.map((p) => (
+                        <tr
+                          key={p.player_id}
+                          className="even:bg-[var(--bg-zebra)] hover:bg-[var(--bg-subtle)]/70"
+                        >
+                          <td className="px-2 py-1 num text-[11px] text-[var(--text-muted)] w-6">
+                            {p.rank}.
+                          </td>
+                          <td className="py-1 pr-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <TeamLogo abbr={p.team_abbr} color={p.team_color} size={15} />
+                              <Link
+                                href={`/players/${p.player_id}`}
+                                className="font-semibold text-[var(--accent)] hover:underline truncate"
+                              >
+                                {p.full_name}
+                              </Link>
+                              <span className="text-[10px] text-[var(--text-muted)] shrink-0">
+                                {p.team_abbr}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="px-2 py-1 text-right num font-bold">
+                            {p.display_value}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
       </div>
+
+      {/* Right 4 columns: Dense Conference Standings */}
+      <aside className="xl:col-span-4 border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+        <div className="px-3 py-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] flex items-center justify-between">
+          <h2 className="text-[11px] font-bold uppercase tracking-wider">
+            {season} Standings
+          </h2>
+          <div className="flex items-center gap-1 text-[11px]">
+            {(["East", "West"] as const).map((c) => (
+              <button
+                key={c}
+                type="button"
+                onClick={() => setStandingsConf(c)}
+                className={`px-2 py-0.5 border font-bold cursor-pointer ${
+                  standingsConf === c
+                    ? "border-[var(--text-primary)] bg-[var(--text-primary)] text-[var(--bg-canvas)]"
+                    : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                {c}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <table className="w-full text-left border-collapse text-[12px]">
+          <thead>
+            <tr className="border-b border-[var(--border-subtle)] text-[10px] font-bold uppercase text-[var(--text-muted)]">
+              <th className="px-2 py-1.5 w-6">#</th>
+              <th className="px-1.5 py-1.5">Team</th>
+              <th className="px-1.5 py-1.5 text-right">W</th>
+              <th className="px-1.5 py-1.5 text-right">L</th>
+              <th className="px-1.5 py-1.5 text-right">PCT</th>
+              <th className="px-1.5 py-1.5 text-right">GB</th>
+              <th className="px-2 py-1.5 text-right">DIFF</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[var(--border-subtle)]/60 num">
+            {confRows.map((t) => (
+              <tr
+                key={t.team_id}
+                className={`even:bg-[var(--bg-zebra)] hover:bg-[var(--bg-subtle)]/70 ${
+                  t.seed === 6
+                    ? "border-b-2 border-b-[var(--border-strong)]"
+                    : t.seed === 10
+                      ? "border-b-2 border-b-dashed border-b-[var(--border-strong)]"
+                      : ""
+                }`}
+              >
+                <td className="px-2 py-1 text-[11px] text-[var(--text-muted)]">{t.seed}</td>
+                <td className="px-1.5 py-1">
+                  <Link
+                    href={`/teams/${t.abbr}`}
+                    className="flex items-center gap-1.5 font-semibold text-[var(--accent)] hover:underline"
+                  >
+                    <TeamLogo abbr={t.abbr} name={t.name} color={t.primary_color} size={16} />
+                    <span className="truncate">{t.nickname}</span>
+                  </Link>
+                </td>
+                <td className="px-1.5 py-1 text-right font-bold">{t.wins}</td>
+                <td className="px-1.5 py-1 text-right">{t.losses}</td>
+                <td className="px-1.5 py-1 text-right">{fmtWinPct(t.win_pct)}</td>
+                <td className="px-1.5 py-1 text-right text-[var(--text-muted)]">{t.gb}</td>
+                <td
+                  className={`px-2 py-1 text-right font-semibold ${
+                    t.diff > 0
+                      ? "text-emerald-700 dark:text-emerald-400"
+                      : t.diff < 0
+                        ? "text-rose-700 dark:text-rose-400"
+                        : ""
+                  }`}
+                >
+                  {fmtSigned(t.diff)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
+        <div className="px-3 py-1.5 border-t border-[var(--border-subtle)] bg-[var(--bg-subtle)] flex items-center justify-between text-[11px]">
+          <span className="text-[var(--text-muted)]">1–6 Playoffs · 7–10 Play-In</span>
+          <Link
+            href="/standings"
+            className="font-semibold text-[var(--accent)] hover:underline"
+          >
+            Expanded →
+          </Link>
+        </div>
+      </aside>
     </div>
   );
 }

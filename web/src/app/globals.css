@@ -3,38 +3,43 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --bg-canvas: #f3f4f6;
+  --bg-canvas: #ffffff;
   --bg-surface: #ffffff;
-  --bg-subtle: #eef0f4;
-  --border-subtle: #e2e5ec;
+  --bg-subtle: #f3f4f6;
+  --bg-zebra: #f9fafb;
+  --border-subtle: #d8dce3;
+  --border-strong: #9ca3af;
   --text-primary: #111827;
-  --text-secondary: #4b5563;
+  --text-secondary: #374151;
   --text-muted: #6b7280;
-  --accent: #dc2626;
-  --accent-soft: #fee2e2;
-  --ticker-bg: #111318;
-  --ticker-border: #232734;
+  --accent: #1d4ed8;
+  --live: #dc2626;
+  --ticker-bg: #111317;
+  --ticker-border: #262a33;
 }
 
 .dark {
-  --bg-canvas: #0b0e14;
-  --bg-surface: #131822;
-  --bg-subtle: #1b2230;
-  --border-subtle: #252e40;
-  --text-primary: #f8fafc;
-  --text-secondary: #9ca3af;
-  --text-muted: #6b7280;
-  --accent: #ef4444;
-  --accent-soft: #450a0a;
-  --ticker-bg: #080a0f;
-  --ticker-border: #1b2130;
+  --bg-canvas: #0e1014;
+  --bg-surface: #13161c;
+  --bg-subtle: #1b2029;
+  --bg-zebra: #171b22;
+  --border-subtle: #282f3c;
+  --border-strong: #4b5563;
+  --text-primary: #f3f4f6;
+  --text-secondary: #cbd5e1;
+  --text-muted: #8b95a5;
+  --accent: #60a5fa;
+  --live: #f87171;
+  --ticker-bg: #08090c;
+  --ticker-border: #1e232d;
 }
 
 html,
 body {
   background-color: var(--bg-canvas);
   color: var(--text-primary);
-  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  font-size: 14px;
+  font-feature-settings: "tnum" 1, "cv02" 1, "cv03" 1;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -42,14 +47,12 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Subtle horizontal scrollbar for scoreboard ticker */
 .ticker-scroll::-webkit-scrollbar {
-  height: 4px;
+  height: 3px;
 }
 .ticker-scroll::-webkit-scrollbar-track {
   background: transparent;
 }
 .ticker-scroll::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.25);
-  border-radius: 9999px;
+  background: rgba(148, 163, 184, 0.3);
 }

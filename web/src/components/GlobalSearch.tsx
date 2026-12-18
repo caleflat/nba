@@ -33,7 +33,7 @@ export function GlobalSearch() {
           }
         })
         .catch(() => {});
-    }, 180);
+    }, 150);
     return () => {
       cancelled = true;
       window.clearTimeout(handle);
@@ -56,7 +56,7 @@ export function GlobalSearch() {
   return (
     <div ref={containerRef} className="relative w-44 sm:w-56">
       <div className="relative flex items-center">
-        <Search className="w-3.5 h-3.5 absolute left-2.5 text-[var(--text-muted)] pointer-events-none" />
+        <Search className="w-3.5 h-3.5 absolute left-2 text-[var(--text-muted)] pointer-events-none" />
         <input
           type="text"
           value={query}
@@ -64,7 +64,7 @@ export function GlobalSearch() {
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search players, teams..."
           aria-label="Search NBA players and teams"
-          className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] pl-8 pr-7 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-red-500/35"
+          className="w-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)] pl-7 pr-6 py-1 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent)]"
         />
         {query && (
           <button
@@ -75,7 +75,7 @@ export function GlobalSearch() {
               setOpen(false);
             }}
             aria-label="Clear search"
-            className="absolute right-2 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+            className="absolute right-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -83,16 +83,16 @@ export function GlobalSearch() {
       </div>
 
       {open && query.trim().length >= 2 && (
-        <div className="absolute right-0 mt-1.5 w-72 sm:w-80 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xl overflow-hidden z-50">
+        <div className="absolute right-0 mt-1 w-72 sm:w-80 border border-[var(--border-strong)] bg-[var(--bg-surface)] z-50">
           {!hasResults ? (
-            <div className="px-4 py-4 text-xs text-[var(--text-muted)] text-center">
-              No matching players or teams for &ldquo;{query.trim()}&rdquo;
+            <div className="px-3 py-3 text-xs text-[var(--text-muted)] text-center">
+              No results for &ldquo;{query.trim()}&rdquo;
             </div>
           ) : (
             <div className="max-h-80 overflow-y-auto divide-y divide-[var(--border-subtle)]">
               {results.teams.length > 0 && (
-                <div className="p-2">
-                  <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                <div>
+                  <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider bg-[var(--bg-subtle)] text-[var(--text-muted)]">
                     Teams
                   </div>
                   {results.teams.map((t) => (
@@ -104,10 +104,10 @@ export function GlobalSearch() {
                         setQuery("");
                         router.push(`/teams/${t.abbr}`);
                       }}
-                      className="w-full flex items-center justify-between px-2 py-1.5 rounded-md hover:bg-[var(--bg-subtle)] text-left text-xs cursor-pointer"
+                      className="w-full flex items-center justify-between px-2.5 py-1.5 hover:bg-[var(--bg-subtle)] text-left text-xs cursor-pointer"
                     >
                       <span className="flex items-center gap-2 font-medium">
-                        <TeamLogo abbr={t.abbr} color={t.primary_color} size={20} />
+                        <TeamLogo abbr={t.abbr} color={t.primary_color} size={18} />
                         {t.name}
                       </span>
                       <span className="text-[11px] font-bold text-[var(--text-muted)]">
@@ -119,8 +119,8 @@ export function GlobalSearch() {
               )}
 
               {results.players.length > 0 && (
-                <div className="p-2">
-                  <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                <div>
+                  <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider bg-[var(--bg-subtle)] text-[var(--text-muted)]">
                     Players ({season})
                   </div>
                   {results.players.map((p) => (
@@ -132,13 +132,13 @@ export function GlobalSearch() {
                         setQuery("");
                         router.push(`/players/${p.player_id}`);
                       }}
-                      className="w-full flex items-center justify-between px-2 py-1.5 rounded-md hover:bg-[var(--bg-subtle)] text-left text-xs cursor-pointer"
+                      className="w-full flex items-center justify-between px-2.5 py-1.5 hover:bg-[var(--bg-subtle)] text-left text-xs cursor-pointer"
                     >
                       <span className="flex items-center gap-2 min-w-0">
-                        <TeamLogo abbr={p.team_abbr} color={p.team_color} size={18} />
+                        <TeamLogo abbr={p.team_abbr} color={p.team_color} size={16} />
                         <span className="font-medium truncate">{p.full_name}</span>
                         <span className="text-[11px] text-[var(--text-muted)] shrink-0">
-                          {p.team_abbr} · {p.position}
+                          {p.team_abbr}
                         </span>
                       </span>
                       <span className="num text-[11px] font-semibold text-[var(--text-secondary)] shrink-0">

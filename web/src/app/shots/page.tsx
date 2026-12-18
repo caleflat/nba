@@ -33,11 +33,7 @@ function ShotChartContent() {
 
   useEffect(() => {
     api
-      .getPlayers({
-        season,
-        team: team || undefined,
-        limit: 300,
-      })
+      .getPlayers({ season, team: team || undefined, limit: 300 })
       .then((res) => setRoster(res.players))
       .catch(() => setRoster([]));
   }, [season, team]);
@@ -77,173 +73,165 @@ function ShotChartContent() {
   }, [season, team, playerId, period]);
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-extrabold tracking-tight">
-            {season} NBA Interactive Shot Charts
-          </h1>
-          <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-            Official NBA spatial shooting volume and efficiency relative to league averages by court zone.
-          </p>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-2">
+        <div className="flex items-center gap-5">
+          <h1 className="text-base font-black tracking-tight">{season} Shot Charts</h1>
+          <div className="flex items-center gap-4">
+            {(
+              [
+                { id: "hexbin", label: "Hexbin" },
+                { id: "scatter", label: "Make / Miss" },
+              ] as const
+            ).map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setMode(m.id)}
+                className={`text-xs font-semibold pb-0.5 border-b-2 cursor-pointer ${
+                  mode === m.id
+                    ? "border-[var(--text-primary)] text-[var(--text-primary)]"
+                    : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div className="inline-flex rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5 self-start">
-          {(
-            [
-              { id: "hexbin", label: "Hexbin Efficiency" },
-              { id: "scatter", label: "Make / Miss" },
-            ] as const
-          ).map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              onClick={() => setMode(m.id)}
-              className={`px-3 py-1 rounded text-xs font-semibold transition-colors cursor-pointer ${
-                mode === m.id
-                  ? "bg-red-600 text-white"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              {m.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Filters */}
-      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 flex flex-wrap items-center gap-3">
-        <select
-          aria-label="Filter shot chart by team"
-          value={team}
-          onChange={(e) => {
-            setTeam(e.target.value);
-            setPlayerId("");
-          }}
-          className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-xs"
-        >
-          <option value="">All Teams (League Sample)</option>
-          {(meta?.teams ?? []).map((t) => (
-            <option key={t.abbr} value={t.abbr}>
-              {t.abbr} — {t.name}
-            </option>
-          ))}
-        </select>
-
-        <select
-          aria-label="Filter shot chart by player"
-          value={playerId}
-          onChange={(e) => setPlayerId(e.target.value)}
-          className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-xs min-w-[200px]"
-        >
-          <option value="">All Players</option>
-          {roster.map((p) => (
-            <option key={p.player_id} value={String(p.player_id)}>
-              {p.full_name} ({p.team_abbr}) — {p.ppg.toFixed(1)} PPG
-            </option>
-          ))}
-        </select>
-
-        <select
-          aria-label="Filter shot chart by quarter"
-          value={period}
-          onChange={(e) => setPeriod(e.target.value)}
-          className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-xs"
-        >
-          <option value="">All Quarters</option>
-          <option value="1">Q1</option>
-          <option value="2">Q2</option>
-          <option value="3">Q3</option>
-          <option value="4">Q4</option>
-        </select>
-
-        {playerId && (
-          <Link
-            href={`/players/${playerId}`}
-            className="ml-auto text-xs font-semibold text-red-600 dark:text-red-400 hover:underline"
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <select
+            aria-label="Filter shot chart by team"
+            value={team}
+            onChange={(e) => {
+              setTeam(e.target.value);
+              setPlayerId("");
+            }}
+            className="border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-xs"
           >
-            View Player Profile →
-          </Link>
-        )}
+            <option value="">All Teams</option>
+            {(meta?.teams ?? []).map((t) => (
+              <option key={t.abbr} value={t.abbr}>
+                {t.abbr} — {t.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filter shot chart by player"
+            value={playerId}
+            onChange={(e) => setPlayerId(e.target.value)}
+            className="border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-xs min-w-[180px]"
+          >
+            <option value="">All Players</option>
+            {roster.map((p) => (
+              <option key={p.player_id} value={String(p.player_id)}>
+                {p.full_name} ({p.team_abbr})
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filter shot chart by quarter"
+            value={period}
+            onChange={(e) => setPeriod(e.target.value)}
+            className="border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-xs"
+          >
+            <option value="">All Quarters</option>
+            <option value="1">Q1</option>
+            <option value="2">Q2</option>
+            <option value="3">Q3</option>
+            <option value="4">Q4</option>
+          </select>
+
+          {playerId && (
+            <Link
+              href={`/players/${playerId}`}
+              className="text-xs font-semibold text-[var(--accent)] hover:underline"
+            >
+              Profile →
+            </Link>
+          )}
+        </div>
       </div>
 
-      {error && <div className="text-sm text-rose-500">Error loading shots: {error}</div>}
+      {error && <div className="text-xs text-rose-600">{error}</div>}
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-7 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div className="lg:col-span-7 border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
           {loading || !data ? (
-            <div className="h-[420px] flex items-center justify-center text-xs text-[var(--text-muted)]">
-              Rendering shot chart...
+            <div className="h-[400px] flex items-center justify-center text-xs text-[var(--text-muted)]">
+              Loading shots...
             </div>
           ) : (
             <ShotChartSVG shots={data.shots} zones={data.zones} mode={mode} />
           )}
         </div>
 
-        <div className="lg:col-span-5 space-y-4">
+        <div className="lg:col-span-5 space-y-3">
           {data && (
-            <div className="grid grid-cols-3 gap-3">
-              {[
-                { label: "FGM / FGA", value: `${data.total_fgm}/${data.total_fga}` },
-                { label: "eFG%", value: fmtPct(data.efg_pct) },
-                { label: "Pts / Shot", value: data.pps.toFixed(2) },
-              ].map((stat) => (
-                <div
-                  key={stat.label}
-                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-3 text-center"
-                >
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                    {stat.label}
-                  </div>
-                  <div className="num text-base font-extrabold mt-0.5">{stat.value}</div>
-                </div>
-              ))}
-            </div>
+            <table className="w-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-center text-xs border-collapse">
+              <thead>
+                <tr className="bg-[var(--bg-subtle)] border-b border-[var(--border-subtle)] text-[10px] font-bold uppercase text-[var(--text-muted)]">
+                  <th className="py-1.5">FGM / FGA</th>
+                  <th className="py-1.5">FG%</th>
+                  <th className="py-1.5">eFG%</th>
+                  <th className="py-1.5">PPS</th>
+                </tr>
+              </thead>
+              <tbody className="num font-black text-sm">
+                <tr>
+                  <td className="py-2">{data.total_fgm}/{data.total_fga}</td>
+                  <td className="py-2">{fmtPct(data.fg_pct)}</td>
+                  <td className="py-2">{fmtPct(data.efg_pct)}</td>
+                  <td className="py-2">{data.pps.toFixed(2)}</td>
+                </tr>
+              </tbody>
+            </table>
           )}
 
-          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden">
-            <div className="px-4 py-2.5 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 text-xs font-extrabold">
+          <div className="border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+            <div className="px-3 py-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[11px] font-bold uppercase tracking-wider">
               Zone Breakdown vs. League Average
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left text-xs">
-                <thead>
-                  <tr className="border-b border-[var(--border-subtle)] text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                    <th className="px-3 py-2">Zone</th>
-                    <th className="px-2 py-2 text-right">Freq</th>
-                    <th className="px-2 py-2 text-right">FG%</th>
-                    <th className="px-2 py-2 text-right">vs Lg</th>
-                    <th className="px-3 py-2 text-right">PPS</th>
+            <table className="w-full border-collapse text-left text-[12px]">
+              <thead>
+                <tr className="border-b border-[var(--border-subtle)] text-[10px] font-bold uppercase text-[var(--text-muted)]">
+                  <th className="px-2.5 py-1.5">Zone</th>
+                  <th className="px-2 py-1.5 text-right">Freq</th>
+                  <th className="px-2 py-1.5 text-right">FG%</th>
+                  <th className="px-2 py-1.5 text-right">vs Lg</th>
+                  <th className="px-2.5 py-1.5 text-right">PPS</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border-subtle)]/60 num">
+                {(data?.zones ?? []).map((z) => (
+                  <tr key={z.zone} className="even:bg-[var(--bg-zebra)]">
+                    <td className="px-2.5 py-1.5 font-medium">{z.zone}</td>
+                    <td className="px-2 py-1.5 text-right text-[var(--text-secondary)]">
+                      {fmtPct(z.freq, 0)}
+                    </td>
+                    <td className="px-2 py-1.5 text-right font-bold">{fmtPct(z.fg_pct)}</td>
+                    <td className="px-2 py-1.5 text-right font-semibold">
+                      <span
+                        className={
+                          z.diff_vs_league > 0.015
+                            ? "text-emerald-700 dark:text-emerald-400"
+                            : z.diff_vs_league < -0.015
+                              ? "text-rose-700 dark:text-rose-400"
+                              : "text-[var(--text-muted)]"
+                        }
+                      >
+                        {z.diff_vs_league >= 0 ? "+" : ""}
+                        {(z.diff_vs_league * 100).toFixed(1)}%
+                      </span>
+                    </td>
+                    <td className="px-2.5 py-1.5 text-right">{z.pps.toFixed(2)}</td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-subtle)]">
-                  {(data?.zones ?? []).map((z) => (
-                    <tr key={z.zone} className="hover:bg-[var(--bg-subtle)]/40">
-                      <td className="px-3 py-2 font-medium">{z.zone}</td>
-                      <td className="px-2 py-2 text-right num text-[var(--text-secondary)]">
-                        {fmtPct(z.freq, 0)}
-                      </td>
-                      <td className="px-2 py-2 text-right num font-bold">{fmtPct(z.fg_pct)}</td>
-                      <td className="px-2 py-2 text-right num font-semibold">
-                        <span
-                          className={
-                            z.diff_vs_league > 0.015
-                              ? "text-emerald-600 dark:text-emerald-400"
-                              : z.diff_vs_league < -0.015
-                                ? "text-rose-600 dark:text-rose-400"
-                                : "text-[var(--text-secondary)]"
-                          }
-                        >
-                          {z.diff_vs_league >= 0 ? "+" : ""}
-                          {(z.diff_vs_league * 100).toFixed(1)}%
-                        </span>
-                      </td>
-                      <td className="px-3 py-2 text-right num">{z.pps.toFixed(2)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
       </div>
@@ -253,13 +241,7 @@ function ShotChartContent() {
 
 export default function ShotsPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="p-8 text-center text-xs text-[var(--text-muted)]">
-          Loading shot chart...
-        </div>
-      }
-    >
+    <Suspense fallback={<div className="py-8 text-xs text-[var(--text-muted)]">Loading...</div>}>
       <ShotChartContent />
     </Suspense>
   );

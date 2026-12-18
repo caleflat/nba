@@ -3,7 +3,7 @@
 import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowDown, ArrowUp, Search } from "lucide-react";
+import { ArrowDown, ArrowUp } from "lucide-react";
 import { useAppContext } from "@/components/AppProvider";
 import { TeamLogo } from "@/components/TeamLogo";
 import { api, fmtPct, fmtSigned } from "@/lib/api";
@@ -26,15 +26,15 @@ type SortKey =
   | "plus_minus_pg";
 
 const COLUMNS: { key: SortKey; label: string }[] = [
-  { key: "gp", label: "GP" },
-  { key: "mpg", label: "MIN" },
+  { key: "gp", label: "G" },
+  { key: "mpg", label: "MP" },
   { key: "ppg", label: "PTS" },
-  { key: "rpg", label: "REB" },
+  { key: "rpg", label: "TRB" },
   { key: "apg", label: "AST" },
   { key: "spg", label: "STL" },
   { key: "bpg", label: "BLK" },
   { key: "fg_pct", label: "FG%" },
-  { key: "fg3m_pg", label: "3PM" },
+  { key: "fg3m_pg", label: "3P" },
   { key: "fg3_pct", label: "3P%" },
   { key: "ft_pct", label: "FT%" },
   { key: "ts_pct", label: "TS%" },
@@ -130,131 +130,116 @@ function StatsContent() {
   };
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-extrabold tracking-tight">
-            {season} NBA Player Statistics
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-2">
+        <div className="flex items-center gap-5">
+          <h1 className="text-base font-black tracking-tight">
+            {season} Player Stats <span className="font-normal text-xs text-[var(--text-muted)] num">({totalCount})</span>
           </h1>
-          <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-            Official box-score leaders and shooting splits across {totalCount} players. Click any player for career stats &amp; shot charts.
-          </p>
+          <div className="flex items-center gap-4">
+            {(
+              [
+                { id: "per_game", label: "Per Game" },
+                { id: "totals", label: "Totals" },
+                { id: "per_36", label: "Per 36" },
+              ] as const
+            ).map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setPerMode(m.id)}
+                className={`text-xs font-semibold pb-0.5 border-b-2 cursor-pointer ${
+                  perMode === m.id
+                    ? "border-[var(--text-primary)] text-[var(--text-primary)]"
+                    : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div className="inline-flex rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5 self-start">
-          {(
-            [
-              { id: "per_game", label: "Per Game" },
-              { id: "totals", label: "Totals" },
-              { id: "per_36", label: "Per 36 Min" },
-            ] as const
-          ).map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              onClick={() => setPerMode(m.id)}
-              className={`px-3 py-1 rounded text-xs font-semibold transition-colors cursor-pointer ${
-                perMode === m.id
-                  ? "bg-red-600 text-white"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              {m.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Filters */}
-      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-[180px] max-w-xs">
-          <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
+        <div className="flex flex-wrap items-center gap-2 text-xs">
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Filter player name..."
-            className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] pl-8 pr-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-red-500/35"
+            placeholder="Filter player..."
+            className="border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-xs w-40 focus:outline-none focus:border-[var(--accent)]"
           />
-        </div>
 
-        <select
-          aria-label="Filter players by team"
-          value={team}
-          onChange={(e) => setTeam(e.target.value)}
-          className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-xs"
-        >
-          <option value="">All Teams</option>
-          {(meta?.teams ?? []).map((t) => (
-            <option key={t.abbr} value={t.abbr}>
-              {t.abbr} — {t.nickname}
-            </option>
-          ))}
-        </select>
-
-        <div className="inline-flex rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-xs">
-          {(["ALL", "G", "F", "C"] as const).map((pos) => (
-            <button
-              key={pos}
-              type="button"
-              onClick={() => setPosition(pos)}
-              className={`px-2.5 py-1 rounded font-semibold cursor-pointer ${
-                position === pos
-                  ? "bg-red-600 text-white"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              {pos}
-            </button>
-          ))}
-        </div>
-
-        <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] ml-auto">
-          <span>Min GP:</span>
           <select
+            aria-label="Filter players by team"
+            value={team}
+            onChange={(e) => setTeam(e.target.value)}
+            className="border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-xs"
+          >
+            <option value="">All Teams</option>
+            {(meta?.teams ?? []).map((t) => (
+              <option key={t.abbr} value={t.abbr}>
+                {t.abbr} — {t.nickname}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filter players by position"
+            value={position}
+            onChange={(e) => setPosition(e.target.value)}
+            className="border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-xs"
+          >
+            <option value="ALL">All Pos</option>
+            <option value="G">Guard</option>
+            <option value="F">Forward</option>
+            <option value="C">Center</option>
+          </select>
+
+          <select
+            aria-label="Minimum games played"
             value={minGp}
             onChange={(e) => setMinGp(Number(e.target.value))}
-            className="num rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-xs font-semibold"
+            className="num border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-xs"
           >
-            <option value={1}>1+</option>
-            <option value={5}>5+</option>
-            <option value={10}>10+</option>
-            <option value={20}>20+</option>
-            <option value={40}>40+</option>
+            <option value={1}>Min 1 G</option>
+            <option value={5}>Min 5 G</option>
+            <option value={10}>Min 10 G</option>
+            <option value={20}>Min 20 G</option>
+            <option value={40}>Min 40 G</option>
           </select>
-        </label>
+        </div>
       </div>
 
-      {/* Table */}
-      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden">
+      <div className="border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
         {error ? (
-          <div className="p-6 text-sm text-rose-500">Error loading player stats: {error}</div>
+          <div className="p-4 text-xs text-rose-600">{error}</div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-xs">
+            <table className="w-full border-collapse text-left text-[12px]">
               <thead>
-                <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                  <th className="px-3 py-2.5 w-9">RK</th>
-                  <th className="px-3 py-2.5">Player</th>
-                  <th className="px-2 py-2.5">POS</th>
-                  <th className="px-2 py-2.5">AGE</th>
+                <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[10px] font-bold uppercase text-[var(--text-muted)]">
+                  <th className="px-2 py-1.5 w-8">Rk</th>
+                  <th className="px-2 py-1.5">Player</th>
+                  <th className="px-1.5 py-1.5">Pos</th>
+                  <th className="px-1.5 py-1.5">Age</th>
+                  <th className="px-1.5 py-1.5">Tm</th>
                   {COLUMNS.map((col) => {
                     const active = sortBy === col.key;
                     return (
                       <th
                         key={col.key}
                         onClick={() => toggleSort(col.key)}
-                        className={`px-2 py-2.5 text-right cursor-pointer select-none whitespace-nowrap hover:text-[var(--text-primary)] ${
-                          active ? "text-red-600 dark:text-red-400" : ""
+                        className={`px-1.5 py-1.5 text-right cursor-pointer select-none whitespace-nowrap hover:text-[var(--text-primary)] ${
+                          active ? "text-[var(--text-primary)] underline" : ""
                         }`}
                       >
                         <span className="inline-flex items-center justify-end gap-0.5">
                           {col.label}
                           {active &&
                             (sortDir === "desc" ? (
-                              <ArrowDown className="w-3 h-3" />
+                              <ArrowDown className="w-2.5 h-2.5" />
                             ) : (
-                              <ArrowUp className="w-3 h-3" />
+                              <ArrowUp className="w-2.5 h-2.5" />
                             ))}
                         </span>
                       </th>
@@ -262,85 +247,79 @@ function StatsContent() {
                   })}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--border-subtle)]">
+              <tbody className="divide-y divide-[var(--border-subtle)]/60 num">
                 {loading ? (
                   <tr>
-                    <td colSpan={17} className="px-4 py-10 text-center text-[var(--text-muted)]">
-                      Loading {season} player statistics...
+                    <td colSpan={18} className="px-4 py-8 text-center text-[var(--text-muted)]">
+                      Loading stats...
                     </td>
                   </tr>
                 ) : players.length === 0 ? (
                   <tr>
-                    <td colSpan={17} className="px-4 py-10 text-center text-[var(--text-muted)]">
-                      No players matched your filters.
+                    <td colSpan={18} className="px-4 py-8 text-center text-[var(--text-muted)]">
+                      No players matched.
                     </td>
                   </tr>
                 ) : (
                   players.map((p) => (
                     <tr
                       key={p.player_id}
-                      className="hover:bg-[var(--bg-subtle)]/50 transition-colors"
+                      className="even:bg-[var(--bg-zebra)] hover:bg-[var(--bg-subtle)]/70"
                     >
-                      <td className="px-3 py-2 num font-semibold text-[var(--text-muted)]">
-                        {p.rank}
+                      <td className="px-2 py-1 text-[11px] text-[var(--text-muted)]">{p.rank}</td>
+                      <td className="px-2 py-1 whitespace-nowrap">
+                        <Link
+                          href={`/players/${p.player_id}`}
+                          className="font-semibold text-[var(--accent)] hover:underline"
+                        >
+                          {p.full_name}
+                        </Link>
                       </td>
-                      <td className="px-3 py-2 whitespace-nowrap">
-                        <div className="flex items-center gap-2">
-                          <TeamLogo abbr={p.team_abbr} color={p.team_color} size={18} />
-                          <Link
-                            href={`/players/${p.player_id}`}
-                            className="font-semibold hover:text-red-600 dark:hover:text-red-400"
-                          >
-                            {p.full_name}
-                          </Link>
-                          <Link
-                            href={`/teams/${p.team_abbr}`}
-                            className="text-[11px] font-bold text-[var(--text-muted)] hover:underline"
-                          >
-                            {p.team_abbr}
-                          </Link>
-                        </div>
-                      </td>
-                      <td className="px-2 py-2 text-[var(--text-secondary)]">{p.position}</td>
-                      <td className="px-2 py-2 num text-[var(--text-muted)]">
+                      <td className="px-1.5 py-1 text-[var(--text-secondary)]">{p.position}</td>
+                      <td className="px-1.5 py-1 text-[var(--text-muted)]">
                         {p.age ? Math.floor(p.age) : "—"}
                       </td>
-                      <td className="px-2 py-2 text-right num text-[var(--text-secondary)]">
-                        {p.gp}
+                      <td className="px-1.5 py-1 whitespace-nowrap">
+                        <Link
+                          href={`/teams/${p.team_abbr}`}
+                          className="inline-flex items-center gap-1 font-semibold hover:underline"
+                        >
+                          <TeamLogo abbr={p.team_abbr} color={p.team_color} size={14} />
+                          {p.team_abbr}
+                        </Link>
                       </td>
-                      <td className="px-2 py-2 text-right num text-[var(--text-secondary)]">
+                      <td className="px-1.5 py-1 text-right text-[var(--text-secondary)]">{p.gp}</td>
+                      <td className="px-1.5 py-1 text-right text-[var(--text-secondary)]">
                         {perMode === "totals" ? Math.round(p.minutes) : p.mpg.toFixed(1)}
                       </td>
-                      <td className="px-2 py-2 text-right num font-extrabold">
+                      <td className="px-1.5 py-1 text-right font-bold">
                         {perMode === "totals" ? p.pts_total : p.ppg.toFixed(1)}
                       </td>
-                      <td className="px-2 py-2 text-right num">
+                      <td className="px-1.5 py-1 text-right">
                         {perMode === "totals" ? p.reb_total : p.rpg.toFixed(1)}
                       </td>
-                      <td className="px-2 py-2 text-right num">
+                      <td className="px-1.5 py-1 text-right">
                         {perMode === "totals" ? p.ast_total : p.apg.toFixed(1)}
                       </td>
-                      <td className="px-2 py-2 text-right num">
+                      <td className="px-1.5 py-1 text-right">
                         {perMode === "totals" ? p.stl_total : p.spg.toFixed(1)}
                       </td>
-                      <td className="px-2 py-2 text-right num">
+                      <td className="px-1.5 py-1 text-right">
                         {perMode === "totals" ? p.blk_total : p.bpg.toFixed(1)}
                       </td>
-                      <td className="px-2 py-2 text-right num">{fmtPct(p.fg_pct)}</td>
-                      <td className="px-2 py-2 text-right num">
+                      <td className="px-1.5 py-1 text-right">{fmtPct(p.fg_pct)}</td>
+                      <td className="px-1.5 py-1 text-right">
                         {perMode === "totals" ? p.fg3m_total : p.fg3m_pg.toFixed(1)}
                       </td>
-                      <td className="px-2 py-2 text-right num">{fmtPct(p.fg3_pct)}</td>
-                      <td className="px-2 py-2 text-right num">{fmtPct(p.ft_pct)}</td>
-                      <td className="px-2 py-2 text-right num font-semibold">
-                        {fmtPct(p.ts_pct)}
-                      </td>
+                      <td className="px-1.5 py-1 text-right">{fmtPct(p.fg3_pct)}</td>
+                      <td className="px-1.5 py-1 text-right">{fmtPct(p.ft_pct)}</td>
+                      <td className="px-1.5 py-1 text-right font-semibold">{fmtPct(p.ts_pct)}</td>
                       <td
-                        className={`px-2 py-2 text-right num font-semibold ${
+                        className={`px-2 py-1 text-right font-semibold ${
                           p.plus_minus_pg > 0
-                            ? "text-emerald-600 dark:text-emerald-400"
+                            ? "text-emerald-700 dark:text-emerald-400"
                             : p.plus_minus_pg < 0
-                              ? "text-rose-600 dark:text-rose-400"
+                              ? "text-rose-700 dark:text-rose-400"
                               : "text-[var(--text-muted)]"
                         }`}
                       >
@@ -360,13 +339,7 @@ function StatsContent() {
 
 export default function StatsPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="p-8 text-center text-xs text-[var(--text-muted)]">
-          Loading player statistics...
-        </div>
-      }
-    >
+    <Suspense fallback={<div className="py-8 text-xs text-[var(--text-muted)]">Loading...</div>}>
       <StatsContent />
     </Suspense>
   );
