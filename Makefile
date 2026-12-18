@@ -1,4 +1,4 @@
-.PHONY: setup setup-py setup-web dev api web seed ingest model test lint clean
+.PHONY: setup setup-py setup-web dev api web seed ingest model test lint docker-up docker-down docker-build clean
 
 PYTHON ?= /opt/homebrew/bin/python3.14
 VENV := python/.venv
@@ -47,3 +47,12 @@ test:
 lint:
 	$(VENV)/bin/ruff check python/src python/tests
 	cd web && npm run lint
+
+docker-build:
+	docker compose build
+
+docker-up:
+	docker compose up --build
+
+docker-down:
+	docker compose down

@@ -1,0 +1,27 @@
+.git
+.github
+.DS_Store
+*.swp
+.vscode
+.idea
+
+# Python local env & caches
+.venv
+python/.venv
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.ruff_cache
+**/*.egg-info
+
+# Node local env & builds
+web/node_modules
+web/.next
+web/out
+web/tsconfig.tsbuildinfo
+
+# Local database & raw caches (mounted as volume at runtime)
+data/*.duckdb*
+data/raw
+data/processed
+*.parquet

@@ -1,0 +1,78 @@
+name: Daily NBA Data Refresh
+
+on:
+  schedule:
+    # Runs daily at 11:00 UTC (6:00 AM EST / 7:00 AM EDT) after previous night's NBA slate completes
+    - cron: "0 11 * * *"
+  workflow_dispatch:
+    inputs:
+      seasons:
+        description: "Space-separated NBA seasons to refresh"
+        required: false
+        default: "2022-23 2023-24 2024-25 2025-26 2026-27"
+      full_pbp:
+        description: "Fetch full PBP for prior seasons too (true/false)"
+        required: false
+        default: "true"
+
+jobs:
+  refresh-pipeline:
+    name: Ingest NBA CDN Data & Recompute Models
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: python/pyproject.toml
+
+      - name: Restore NBA CDN raw cache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/courtmetric_cache
+          key: nba-cdn-cache-${{ github.run_id }}
+          restore-keys: |
+            nba-cdn-cache-
+
+      - name: Install package
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e "python"
+
+      - name: Run live NBA ingestion and modeling
+        env:
+          NBA_RAW_DIR: /tmp/courtmetric_cache
+        run: |
+          SEASONS="${{ inputs.seasons || '2022-23 2023-24 2024-25 2025-26 2026-27' }}"
+          FULL_FLAG=""
+          if [ "${{ inputs.full_pbp || 'true' }}" = "true" ]; then
+            FULL_FLAG="--full-pbp"
+          fi
+          nba-ingest --seasons ${SEASONS} ${FULL_FLAG}
+
+      - name: Verify DuckDB mart integrity
+        run: |
+          python -c "
+          import duckdb
+          c = duckdb.connect('data/nba.duckdb', read_only=True)
+          counts = {t: c.execute(f'SELECT COUNT(*) FROM {t}').fetchone()[0] for t in (
+              'dim_teams', 'dim_players', 'fact_games', 'fact_shots', 'fact_lineup_stints',
+              'mart_player_ratings', 'mart_team_ratings', 'mart_game_predictions'
+          )}
+          print('Verified DuckDB row counts:', counts)
+          assert counts['dim_teams'] == 30
+          assert counts['mart_player_ratings'] > 400
+          assert counts['fact_lineup_stints'] > 10000
+          "
+
+      - name: Upload processed Parquet snapshots & DuckDB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: courtmetric-nba-data-${{ github.run_number }}
+          path: |
+            data/nba.duckdb
+            data/processed/*.parquet
+          retention-days: 7
