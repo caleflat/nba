@@ -127,3 +127,37 @@ def test_games_pbp_lineups_and_shots(client: TestClient) -> None:
     assert s_body["total_fga"] > 100
     assert len(s_body["zones"]) >= 4
     assert len(s_body["shots"]) > 100
+
+
+def test_mock_live_disabled_by_default_and_works_when_enabled(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Production safety: mock games must never leak when NBA_MOCK_LIVE is unset
+    sb = client.get("/api/scoreboard").json()
+    assert all(not g["game_id"].startswith("mock_") for g in sb["games"])
+    assert client.get("/api/games/mock_bos_lal").status_code == 404
+
+    # When explicitly enabled locally via NBA_MOCK_LIVE=1, mock live games & WS stream work
+    monkeypatch.setenv("NBA_MOCK_LIVE", "1")
+    monkeypatch.setenv("NBA_DISABLE_LIVE_CDN", "1")
+    db_file = tmp_path / "mock_test.duckdb"
+    seed_database(db_path=db_file, seed=7)
+    mock_client = TestClient(create_app(db_path=db_file))
+
+    msb = mock_client.get("/api/scoreboard")
+    assert msb.status_code == 200
+    assert msb.json()["source"] == "live_mock"
+    assert len(msb.json()["games"]) == 3
+
+    md = mock_client.get("/api/games/mock_bos_lal")
+    assert md.status_code == 200
+    md_body = md.json()
+    assert md_body["game"]["status"] == "live"
+    assert md_body["boxscore"] is not None
+    assert len(md_body["pbp"]) >= 18
+
+    with mock_client.websocket_connect("/api/ws/mock") as ws:
+        msg = ws.receive_json()
+        assert msg["type"] == "scoreboard"
+        assert len(msg["payload"]["games"]) == 3
+

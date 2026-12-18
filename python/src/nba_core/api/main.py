@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections import defaultdict
 from pathlib import Path
 from typing import Literal
 
 import duckdb
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
 from nba_core.api.live_nba import _norm_name, fetch_game_boxscore, fetch_live_scoreboard
+from nba_core.api.mock_live import get_mock_engine, mock_live_enabled
 from nba_core.api.s3_sync import ensure_s3_db_synced
 from nba_core.api.schemas import (
     GameBoxScoreOut,
@@ -648,6 +650,8 @@ def create_app(db_path: Path | None = None) -> FastAPI:
 
     @app.get("/api/scoreboard", response_model=ScoreboardResponse)
     def get_scoreboard() -> ScoreboardResponse:
+        if mock_live_enabled():
+            return ScoreboardResponse(**get_mock_engine().get_scoreboard())
         conn = _conn()
         try:
             team_meta = conn.execute(
@@ -1387,6 +1391,16 @@ def create_app(db_path: Path | None = None) -> FastAPI:
 
             games_out = [_row_to_game(r) for r in rows]
 
+            # Dev-only mock live games (never enabled in production / AWS Lambda)
+            if mock_live_enabled() and season == settings.current_season and status != "final":
+                mock_games = [
+                    GamePredictionOut(**mg)
+                    for mg in get_mock_engine().get_games_list(season)
+                    if not team or team.upper() in (mg["home_abbr"], mg["away_abbr"])
+                ]
+                games_out = [*mock_games, *games_out]
+                total_count += len(mock_games)
+
             # Overlay live scoreboard status/clock/scores onto today's games in current season
             if season == settings.current_season and games_out:
                 live_sb = fetch_live_scoreboard()
@@ -1418,6 +1432,11 @@ def create_app(db_path: Path | None = None) -> FastAPI:
 
     @app.get("/api/games/{game_id}", response_model=GameDetailResponse)
     def get_game_detail(game_id: str) -> GameDetailResponse:
+        if mock_live_enabled() and game_id.startswith("mock_"):
+            mock_detail = get_mock_engine().get_game_detail(game_id, settings.current_season)
+            if mock_detail:
+                return GameDetailResponse(**mock_detail)
+            raise HTTPException(status_code=404, detail=f"Mock game {game_id} not found")
         conn = _conn()
         try:
             row = conn.execute(
@@ -1675,6 +1694,32 @@ def create_app(db_path: Path | None = None) -> FastAPI:
             )
         finally:
             conn.close()
+
+    # Local dev-only WebSocket simulator route (never registered when NBA_MOCK_LIVE is unset)
+    if mock_live_enabled():
+
+        @app.websocket("/api/ws/mock")
+        async def mock_scoreboard_ws(websocket: WebSocket) -> None:
+            await websocket.accept()
+            engine = get_mock_engine()
+            try:
+                await websocket.send_json({"type": "scoreboard", "payload": engine.get_scoreboard()})
+                while True:
+                    try:
+                        raw = await asyncio.wait_for(websocket.receive_text(), timeout=5.0)
+                        if "ping" in raw:
+                            await websocket.send_json({"type": "pong"})
+                        else:
+                            await websocket.send_json(
+                                {"type": "scoreboard", "payload": engine.get_scoreboard()}
+                            )
+                    except TimeoutError:
+                        engine.maybe_tick(force=True)
+                        await websocket.send_json(
+                            {"type": "scoreboard", "payload": engine.get_scoreboard()}
+                        )
+            except WebSocketDisconnect:
+                return
 
     return app
 

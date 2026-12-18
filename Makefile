@@ -1,4 +1,4 @@
-.PHONY: setup setup-py setup-web dev api web seed ingest model test lint docker-up docker-down docker-build clean
+.PHONY: setup setup-py setup-web dev dev-live api web seed ingest model test lint docker-up docker-down docker-build clean
 
 PYTHON ?= /opt/homebrew/bin/python3.14
 VENV := python/.venv
@@ -29,6 +29,13 @@ dev:
 	@bash -c 'trap "kill 0" INT TERM EXIT; \
 	$(VENV)/bin/uvicorn nba_core.api.main:app --reload --reload-dir python/src --host 127.0.0.1 --port 8000 & \
 	(cd web && npm run dev) & \
+	wait'
+
+dev-live:
+	@echo "Starting FastAPI (:8000, NBA_MOCK_LIVE=1) and Next.js (:3000, local mock WebSocket)..."
+	@bash -c 'trap "kill 0" INT TERM EXIT; \
+	NBA_MOCK_LIVE=1 $(VENV)/bin/uvicorn nba_core.api.main:app --reload --reload-dir python/src --host 127.0.0.1 --port 8000 & \
+	(cd web && NEXT_PUBLIC_WS_URL=ws://127.0.0.1:8000/api/ws/mock npm run dev) & \
 	wait'
 
 seed:
