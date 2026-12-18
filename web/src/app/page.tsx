@@ -19,7 +19,7 @@ import type {
 } from "@/lib/types";
 
 export default function HomeHubPage() {
-  const { season, scoreboard } = useAppContext();
+  const { season, scoreboard, wsStatus, scoreFlash } = useAppContext();
   const [standings, setStandings] = useState<StandingsResponse | null>(() =>
     api.peekStandings({ season })
   );
@@ -78,6 +78,12 @@ export default function HomeHubPage() {
                 {scoreboard?.game_date && (
                   <span className="text-xs text-[var(--text-muted)] num">
                     {scoreboard.game_date}
+                  </span>
+                )}
+                {wsStatus === "connected" && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                    Live Stream
                   </span>
                 )}
               </div>
@@ -165,7 +171,14 @@ export default function HomeHubPage() {
                                 {row.record}
                               </span>
                             </div>
-                            <span className="num text-sm font-extrabold">
+                            <span
+                              className={`num text-sm font-extrabold px-1 rounded transition-colors duration-500 ${
+                                (row.abbr === g.away_abbr && scoreFlash[g.game_id]?.away) ||
+                                (row.abbr === g.home_abbr && scoreFlash[g.game_id]?.home)
+                                  ? "bg-emerald-500/25 text-emerald-600 dark:text-emerald-300"
+                                  : ""
+                              }`}
+                            >
                               {row.score !== null ? row.score : "—"}
                             </span>
                           </div>

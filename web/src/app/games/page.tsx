@@ -8,7 +8,7 @@ import { api, fmtPct, formatGameDate } from "@/lib/api";
 import type { GamePrediction } from "@/lib/types";
 
 export default function GamesPage() {
-  const { season, meta } = useAppContext();
+  const { season, meta, scoreboard, scoreFlash } = useAppContext();
   const defaultStatus: "all" | "final" =
     season === (meta?.current_season ?? "2026-27") ? "all" : "final";
   const [status, setStatus] = useState<"scheduled" | "final" | "all">(defaultStatus);
@@ -75,7 +75,30 @@ export default function GamesPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [season, status, team]);
 
-  const grouped = games.reduce<Record<string, GamePrediction[]>>((acc, g) => {
+  // Merge live WebSocket scoreboard updates straight into tonight's games on /games
+  const liveGames = React.useMemo(() => {
+    if (!scoreboard || scoreboard.games.length === 0) return games;
+    const byId = new Map(scoreboard.games.map((g) => [g.game_id, g]));
+    const byMatchup = new Map(
+      scoreboard.games.map((g) => [`${scoreboard.game_date}:${g.away_abbr}@${g.home_abbr}`, g])
+    );
+    return games.map((g) => {
+      const live =
+        byId.get(g.game_id) || byMatchup.get(`${g.game_date}:${g.away_abbr}@${g.home_abbr}`);
+      if (!live) return g;
+      return {
+        ...g,
+        status: live.status,
+        status_text: live.status_text,
+        home_score: live.home_score ?? g.home_score,
+        away_score: live.away_score ?? g.away_score,
+        home_record: live.home_record || g.home_record,
+        away_record: live.away_record || g.away_record,
+      };
+    });
+  }, [games, scoreboard]);
+
+  const grouped = liveGames.reduce<Record<string, GamePrediction[]>>((acc, g) => {
     (acc[g.game_date] ||= []).push(g);
     return acc;
   }, {});
@@ -244,10 +267,13 @@ export default function GamesPage() {
                             <div className="shrink-0">
                               {row.score !== null ? (
                                 <span
-                                  className={`num text-base font-extrabold ${
-                                    row.won
-                                      ? "text-[var(--text-primary)]"
-                                      : "text-[var(--text-muted)]"
+                                  className={`num text-base font-extrabold px-1 rounded transition-colors duration-500 ${
+                                    (row.side === "AWAY" && scoreFlash[g.game_id]?.away) ||
+                                    (row.side === "HOME" && scoreFlash[g.game_id]?.home)
+                                      ? "bg-emerald-500/25 text-emerald-600 dark:text-emerald-300"
+                                      : row.won
+                                        ? "text-[var(--text-primary)]"
+                                        : "text-[var(--text-muted)]"
                                   }`}
                                 >
                                   {row.score}

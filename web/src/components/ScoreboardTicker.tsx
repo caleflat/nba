@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useAppContext } from "./AppProvider";
 
 export function ScoreboardTicker() {
-  const { scoreboard } = useAppContext();
+  const { scoreboard, wsStatus, scoreFlash } = useAppContext();
   if (!scoreboard || scoreboard.games.length === 0) return null;
 
   const hasLive = scoreboard.games.some((g) => g.status === "live");
@@ -23,11 +23,22 @@ export function ScoreboardTicker() {
           className="hidden sm:flex flex-col justify-center px-3.5 py-1.5 border-r shrink-0"
           style={{ borderColor: "var(--ticker-border)" }}
         >
-          <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-300">
-            {hasLive && (
-              <span className="h-1.5 w-1.5 rounded-full bg-red-500 animate-pulse" />
-            )}
-            NBA Scores
+          <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-200">
+            <span
+              title={
+                wsStatus === "connected"
+                  ? "Connected to live WebSocket score stream (5s updates)"
+                  : "Scoreboard feed"
+              }
+              className={`h-1.5 w-1.5 rounded-full ${
+                hasLive
+                  ? "bg-red-500 animate-pulse"
+                  : wsStatus === "connected"
+                    ? "bg-emerald-400"
+                    : "bg-slate-500"
+              }`}
+            />
+            {hasLive ? "Live NBA" : wsStatus === "connected" ? "Live Stream" : "NBA Scores"}
           </div>
           <div className="text-[10px] text-slate-400 num mt-0.5">
             {scoreboard.game_date}
@@ -40,6 +51,7 @@ export function ScoreboardTicker() {
               g.status === "final" && (g.away_score ?? 0) > (g.home_score ?? 0);
             const homeWon =
               g.status === "final" && (g.home_score ?? 0) > (g.away_score ?? 0);
+            const flash = scoreFlash[g.game_id];
 
             return (
               <Link
@@ -84,8 +96,12 @@ export function ScoreboardTicker() {
                       </span>
                     </span>
                     <span
-                      className={`num font-bold ${
-                        homeWon ? "text-slate-400" : "text-white"
+                      className={`num font-bold px-1 rounded transition-colors duration-500 ${
+                        flash?.away
+                          ? "bg-emerald-500/35 text-emerald-200"
+                          : homeWon
+                            ? "text-slate-400"
+                            : "text-white"
                       }`}
                     >
                       {g.away_score !== null ? g.away_score : g.away_record}
@@ -107,8 +123,12 @@ export function ScoreboardTicker() {
                       </span>
                     </span>
                     <span
-                      className={`num font-bold ${
-                        awayWon ? "text-slate-400" : "text-white"
+                      className={`num font-bold px-1 rounded transition-colors duration-500 ${
+                        flash?.home
+                          ? "bg-emerald-500/35 text-emerald-200"
+                          : awayWon
+                            ? "text-slate-400"
+                            : "text-white"
                       }`}
                     >
                       {g.home_score !== null ? g.home_score : g.home_record}

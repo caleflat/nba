@@ -130,6 +130,17 @@ jobs:
             --region "${{ env.AWS_REGION }}" \
             --function-name "${{ env.LAMBDA_FUNCTION }}"
 
+      - name: Package & update WebSocket broadcaster Lambda (fiveonfive-ws)
+        run: |
+          python -c "import zipfile; z=zipfile.ZipFile('/tmp/fiveonfive-ws.zip','w',zipfile.ZIP_DEFLATED); z.write('python/src/nba_core/ws/handler.py','handler.py'); z.close()"
+          aws lambda update-function-code \
+            --region "${{ env.AWS_REGION }}" \
+            --function-name fiveonfive-ws \
+            --zip-file fileb:///tmp/fiveonfive-ws.zip
+          aws lambda wait function-updated-v2 \
+            --region "${{ env.AWS_REGION }}" \
+            --function-name fiveonfive-ws
+
   deploy-web:
     name: Deploy Next.js Frontend (Amplify Gen 3)
     needs: changes
