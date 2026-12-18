@@ -32,6 +32,8 @@ NBA_HEADERS = {
     "Origin": "https://www.nba.com",
     "Accept": "application/json, text/plain, */*",
     "Accept-Language": "en-US,en;q=0.9",
+    "x-nba-stats-origin": "stats",
+    "x-nba-stats-token": "true",
 }
 
 
@@ -667,6 +669,27 @@ def run_live_ingestion(
     summary: dict[str, dict[str, int]] = {}
 
     with get_connection(db_path, read_only=False) as conn:
+        # If previous data came from offline seed, purge synthetic rows before live ingest
+        last_src = conn.execute(
+            "SELECT source FROM meta_pipeline_runs ORDER BY started_at DESC LIMIT 1"
+        ).fetchone()
+        if last_src and last_src[0] == "seed":
+            logger.info("Clearing previous synthetic seed dataset before live ingestion...")
+            for tbl in (
+                "fact_pbp",
+                "fact_lineup_stints",
+                "fact_shots",
+                "fact_lineups",
+                "fact_games",
+                "fact_player_season_stats",
+                "fact_team_season_stats",
+                "mart_player_ratings",
+                "mart_team_ratings",
+                "mart_game_predictions",
+                "dim_players",
+            ):
+                conn.execute(f"DELETE FROM {tbl}")
+
         conn.execute(
             """
             INSERT INTO meta_pipeline_runs (run_id, started_at, source, seasons, status)
