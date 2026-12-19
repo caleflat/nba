@@ -7,7 +7,42 @@ import { ShotChartSVG } from "@/components/ShotChartSVG";
 import { TeamLogo } from "@/components/TeamLogo";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { api, fmtPct, fmtSigned } from "@/lib/api";
-import type { PlayerProfileResponse, ShotChartResponse } from "@/lib/types";
+import type { PlayerMetricRank, PlayerProfileResponse, ShotChartResponse } from "@/lib/types";
+
+function fmtOrdinal(n: number): string {
+  const mod100 = n % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${n}th`;
+  switch (n % 10) {
+    case 1:
+      return `${n}st`;
+    case 2:
+      return `${n}nd`;
+    case 3:
+      return `${n}rd`;
+    default:
+      return `${n}th`;
+  }
+}
+
+function pctTone(pct: number): string {
+  if (pct >= 85) return "text-emerald-700 dark:text-emerald-400";
+  if (pct <= 15) return "text-rose-700 dark:text-rose-400";
+  return "text-[var(--text-muted)]";
+}
+
+function pctTooltip(
+  label: string,
+  metric: PlayerMetricRank | null | undefined,
+  qualified: boolean,
+  minGp: number,
+  minMin: number
+): string | undefined {
+  if (!metric) return undefined;
+  const qualNote =
+    minGp > 1 ? ` (≥${minGp} G, ≥${minMin} MP)` : "";
+  const sampleNote = qualified ? "" : " · below min sample";
+  return `${label}: Rank #${metric.rank} of ${metric.pool_size} qualified${qualNote} · ${fmtOrdinal(metric.percentile)} percentile${sampleNote}`;
+}
 
 export default function PlayerProfilePage({
   params,
@@ -98,6 +133,25 @@ export default function PlayerProfilePage({
   }
 
   const latest = profile.seasons[0] ?? null;
+  const pcts = profile.percentiles ?? null;
+  const pctQual = pcts?.qualified ?? true;
+  const pctMinGp = pcts?.min_gp ?? 10;
+  const pctMinMin = pcts?.min_minutes ?? 100;
+
+  const renderPctSub = (label: string, m: PlayerMetricRank | null | undefined) => {
+    if (!m) {
+      return <div className="text-[10px] font-medium text-[var(--text-muted)] mt-0.5">—</div>;
+    }
+    return (
+      <div
+        title={pctTooltip(label, m, pctQual, pctMinGp, pctMinMin)}
+        className={`text-[10px] font-semibold mt-0.5 cursor-help ${pctTone(m.percentile)}`}
+      >
+        {fmtOrdinal(m.percentile)}
+        {!pctQual && "*"}
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-4">
@@ -142,19 +196,82 @@ export default function PlayerProfilePage({
                 <th className="px-3 py-1">PTS</th>
                 <th className="px-3 py-1">TRB</th>
                 <th className="px-3 py-1">AST</th>
-                <th className="px-3 py-1">FG%</th>
-                <th className="px-3 py-1">3P%</th>
                 <th className="px-3 py-1">TS%</th>
+                <th className="px-3 py-1" title="On-court Defensive Rating (lower is better)">
+                  DRtg
+                </th>
+                <th
+                  className="px-3 py-1"
+                  title="Team DRtg ON minus OFF from PBP stints (negative is better)"
+                >
+                  Def On/Off
+                </th>
               </tr>
             </thead>
             <tbody className="num font-black text-sm">
               <tr>
-                <td className="px-3 py-1.5">{latest.ppg.toFixed(1)}</td>
-                <td className="px-3 py-1.5">{latest.rpg.toFixed(1)}</td>
-                <td className="px-3 py-1.5">{latest.apg.toFixed(1)}</td>
-                <td className="px-3 py-1.5">{fmtPct(latest.fg_pct)}</td>
-                <td className="px-3 py-1.5">{fmtPct(latest.fg3_pct)}</td>
-                <td className="px-3 py-1.5">{fmtPct(latest.ts_pct)}</td>
+                <td
+                  className="px-3 py-1.5"
+                  title={pctTooltip("PTS", pcts?.ppg, pctQual, pctMinGp, pctMinMin)}
+                >
+                  <div>{latest.ppg.toFixed(1)}</div>
+                  {pcts && renderPctSub("PTS", pcts.ppg)}
+                </td>
+                <td
+                  className="px-3 py-1.5"
+                  title={pctTooltip("TRB", pcts?.rpg, pctQual, pctMinGp, pctMinMin)}
+                >
+                  <div>{latest.rpg.toFixed(1)}</div>
+                  {pcts && renderPctSub("TRB", pcts.rpg)}
+                </td>
+                <td
+                  className="px-3 py-1.5"
+                  title={pctTooltip("AST", pcts?.apg, pctQual, pctMinGp, pctMinMin)}
+                >
+                  <div>{latest.apg.toFixed(1)}</div>
+                  {pcts && renderPctSub("AST", pcts.apg)}
+                </td>
+                <td
+                  className="px-3 py-1.5"
+                  title={pctTooltip("TS%", pcts?.ts_pct, pctQual, pctMinGp, pctMinMin)}
+                >
+                  <div>{fmtPct(latest.ts_pct)}</div>
+                  {pcts && renderPctSub("TS%", pcts.ts_pct)}
+                </td>
+                <td
+                  className="px-3 py-1.5"
+                  title={pctTooltip("DRtg", pcts?.def_rating, pctQual, pctMinGp, pctMinMin)}
+                >
+                  <div
+                    className={
+                      latest.def_rating != null && latest.def_rating <= 108
+                        ? "text-emerald-700 dark:text-emerald-400"
+                        : latest.def_rating != null && latest.def_rating >= 117
+                          ? "text-rose-700 dark:text-rose-400"
+                          : ""
+                    }
+                  >
+                    {latest.def_rating != null ? latest.def_rating.toFixed(1) : "—"}
+                  </div>
+                  {pcts && renderPctSub("DRtg", pcts.def_rating)}
+                </td>
+                <td
+                  className="px-3 py-1.5"
+                  title={pctTooltip("Def On/Off", pcts?.def_on_off, pctQual, pctMinGp, pctMinMin)}
+                >
+                  <div
+                    className={
+                      latest.def_on_off != null && latest.def_on_off <= -2
+                        ? "text-emerald-700 dark:text-emerald-400"
+                        : latest.def_on_off != null && latest.def_on_off >= 2
+                          ? "text-rose-700 dark:text-rose-400"
+                          : ""
+                    }
+                  >
+                    {latest.def_on_off != null ? fmtSigned(latest.def_on_off) : "—"}
+                  </div>
+                  {pcts && renderPctSub("Def On/Off", pcts.def_on_off)}
+                </td>
               </tr>
             </tbody>
           </table>
@@ -186,6 +303,9 @@ export default function PlayerProfilePage({
                 <th className="px-1.5 py-1.5 text-right">3P%</th>
                 <th className="px-1.5 py-1.5 text-right">FT%</th>
                 <th className="px-1.5 py-1.5 text-right">TS%</th>
+                <th className="px-1.5 py-1.5 text-right" title="Offensive Rating">ORtg</th>
+                <th className="px-1.5 py-1.5 text-right" title="Defensive Rating (lower is better)">DRtg</th>
+                <th className="px-1.5 py-1.5 text-right" title="Defensive On/Off (negative is better)">Def On/Off</th>
                 <th className="px-2.5 py-1.5 text-right">+/-</th>
               </tr>
             </thead>
@@ -220,6 +340,31 @@ export default function PlayerProfilePage({
                   <td className="px-1.5 py-1 text-right">{fmtPct(s.fg3_pct)}</td>
                   <td className="px-1.5 py-1 text-right">{fmtPct(s.ft_pct)}</td>
                   <td className="px-1.5 py-1 text-right font-semibold">{fmtPct(s.ts_pct)}</td>
+                  <td className="px-1.5 py-1 text-right">
+                    {s.off_rating != null ? s.off_rating.toFixed(1) : "—"}
+                  </td>
+                  <td
+                    className={`px-1.5 py-1 text-right font-semibold ${
+                      s.def_rating != null && s.def_rating <= 108
+                        ? "text-emerald-700 dark:text-emerald-400"
+                        : s.def_rating != null && s.def_rating >= 117
+                          ? "text-rose-700 dark:text-rose-400"
+                          : ""
+                    }`}
+                  >
+                    {s.def_rating != null ? s.def_rating.toFixed(1) : "—"}
+                  </td>
+                  <td
+                    className={`px-1.5 py-1 text-right font-semibold ${
+                      s.def_on_off != null && s.def_on_off <= -2
+                        ? "text-emerald-700 dark:text-emerald-400"
+                        : s.def_on_off != null && s.def_on_off >= 2
+                          ? "text-rose-700 dark:text-rose-400"
+                          : "text-[var(--text-muted)]"
+                    }`}
+                  >
+                    {s.def_on_off != null ? fmtSigned(s.def_on_off) : "—"}
+                  </td>
                   <td className="px-2.5 py-1 text-right font-semibold">{fmtSigned(s.plus_minus_pg)}</td>
                 </tr>
               ))}
@@ -245,6 +390,31 @@ export default function PlayerProfilePage({
                   <td className="px-1.5 py-1.5 text-right">{fmtPct(profile.career.fg3_pct)}</td>
                   <td className="px-1.5 py-1.5 text-right">{fmtPct(profile.career.ft_pct)}</td>
                   <td className="px-1.5 py-1.5 text-right">{fmtPct(profile.career.ts_pct)}</td>
+                  <td className="px-1.5 py-1.5 text-right">
+                    {profile.career.off_rating != null ? profile.career.off_rating.toFixed(1) : "—"}
+                  </td>
+                  <td
+                    className={`px-1.5 py-1.5 text-right ${
+                      profile.career.def_rating != null && profile.career.def_rating <= 108
+                        ? "text-emerald-700 dark:text-emerald-400"
+                        : profile.career.def_rating != null && profile.career.def_rating >= 117
+                          ? "text-rose-700 dark:text-rose-400"
+                          : ""
+                    }`}
+                  >
+                    {profile.career.def_rating != null ? profile.career.def_rating.toFixed(1) : "—"}
+                  </td>
+                  <td
+                    className={`px-1.5 py-1.5 text-right ${
+                      profile.career.def_on_off != null && profile.career.def_on_off <= -2
+                        ? "text-emerald-700 dark:text-emerald-400"
+                        : profile.career.def_on_off != null && profile.career.def_on_off >= 2
+                          ? "text-rose-700 dark:text-rose-400"
+                          : "text-[var(--text-muted)]"
+                    }`}
+                  >
+                    {profile.career.def_on_off != null ? fmtSigned(profile.career.def_on_off) : "—"}
+                  </td>
                   <td className="px-2.5 py-1.5 text-right">{fmtSigned(profile.career.plus_minus_pg)}</td>
                 </tr>
               )}

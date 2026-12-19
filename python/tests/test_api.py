@@ -314,5 +314,122 @@ def test_accent_insensitive_player_search(tmp_path) -> None:
     assert r2.json()["players"][0]["player_id"] == 1642864
 
 
+def test_defensive_stats_and_custom_filters(tmp_path) -> None:
+    from nba_core.api.main import _parse_custom_filters, create_app
+    from nba_core.db import get_connection, init_schema
+
+    # Whitelist parser rejects unknown metrics / SQL injection attempts
+    parsed = _parse_custom_filters(
+        "ppg:gte:20,def_rating:lte:108,fg3_pct:gte:40,age:eq:22,DROP TABLE:gte:1,ppg:approx:5"
+    )
+    assert len(parsed) == 4
+    assert parsed[0][1] == 20.0 and ">=" in parsed[0][0]
+    assert parsed[1][1] == 108.0 and "<=" in parsed[1][0]
+    assert parsed[2][1] == 0.40 and ">=" in parsed[2][0]
+    assert parsed[3][1] == 22.0 and "FLOOR(" in parsed[3][0]
+
+    db_path = tmp_path / "defense.duckdb"
+    init_schema(db_path)
+    with get_connection(db_path, read_only=False) as conn:
+        conn.execute(
+            """
+            INSERT INTO dim_teams VALUES
+            (1610612759, 'SAS', 'San Antonio Spurs', 'Spurs', 'San Antonio', 'West', 'Southwest', '#000000', '#C4CED4'),
+            (1610612738, 'BOS', 'Boston Celtics', 'Celtics', 'Boston', 'East', 'Atlantic', '#007A33', '#BA9653')
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO dim_players VALUES
+            (1641705, 'Victor Wembanyama', 1610612759, 'C', 22.8, '7'' 4\"', 235),
+            (1628401, 'Derrick White', 1610612738, 'PG', 32.4, '6'' 4\"', 190)
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO fact_player_season_stats VALUES
+            ('2026-27', 1641705, 1610612759, 'C', 22.8, 25, 800.0, 650, 275, 50, 225, 100, 35, 95, 75, 55, 240, 460, 60, 150, 110, 130, 180, 121.0, 99.9, 21.1, 0.34, 0.63, 0.59, 0.20, 0.18, 100.0, 0.18),
+            ('2026-27', 1628401, 1610612738, 'PG', 32.4, 25, 750.0, 425, 110, 20, 90, 140, 30, 25, 45, 40, 150, 320, 75, 190, 50, 55, 140, 117.0, 104.5, 12.5, 0.22, 0.61, 0.59, 0.24, 0.08, 98.0, 0.12)
+            """
+        )
+        # Lineup stints: SAS allows 100 pts/100 poss with Wemby ON, 115 pts/100 poss with Wemby OFF -> -15.0 Def On/Off
+        conn.execute(
+            """
+            INSERT INTO fact_lineup_stints (
+                stint_id, season, game_id, game_date, home_team_id, away_team_id,
+                home_player_ids, away_player_ids, possessions, seconds, home_pts, away_pts
+            ) VALUES
+            ('s1', '2026-27', 'g1', '2026-12-10', 1610612759, 1610612738, '1641705,1,2,3,4', '1628401,5,6,7,8', 100.0, 2400.0, 110, 100),
+            ('s2', '2026-27', 'g2', '2026-12-12', 1610612759, 1610612738, '9,1,2,3,4', '1628401,5,6,7,8', 100.0, 2400.0, 105, 115)
+            """
+        )
+
+    c = TestClient(create_app(db_path=db_path))
+
+    # Defense sort + Def On/Off computed from stints
+    res = c.get("/api/players", params={"season": "2026-27", "sort_by": "def_rating", "sort_dir": "asc"})
+    assert res.status_code == 200
+    pl = res.json()["players"]
+    assert len(pl) == 2
+    assert pl[0]["full_name"] == "Victor Wembanyama"
+    assert pl[0]["def_rating"] == 99.9
+    assert pl[0]["def_on_off"] == -15.0
+    assert pl[0]["stocks_pg"] == 5.2
+
+    # Conference + Age + Custom filters combined
+    res_filt = c.get(
+        "/api/players",
+        params={
+            "season": "2026-27",
+            "conference": "West",
+            "max_age": 23,
+            "min_mpg": 30,
+            "filters": "ppg:gte:20,def_rating:lte:105,def_on_off:lte:-10,fg3_pct:gte:40",
+        },
+    )
+    assert res_filt.status_code == 200
+    assert res_filt.json()["total_count"] == 1
+    assert res_filt.json()["players"][0]["player_id"] == 1641705
+
+    # Equals operator matches rounded display values & integer age
+    res_eq = c.get(
+        "/api/players",
+        params={
+            "season": "2026-27",
+            "filters": "age:eq:22,def_rating:eq:99.9,fg3_pct:eq:40",
+        },
+    )
+    assert res_eq.status_code == 200
+    assert res_eq.json()["total_count"] == 1
+    assert res_eq.json()["players"][0]["player_id"] == 1641705
+
+    # Mode-aware sorting scales box columns for totals and per_36
+    res_tot = c.get("/api/players", params={"season": "2026-27", "per_mode": "totals", "sort_by": "ppg"})
+    assert res_tot.status_code == 200
+    assert res_tot.json()["total_count"] == 2
+    assert res_tot.json()["players"][0]["player_id"] == 1641705
+
+    res_p36 = c.get("/api/players", params={"season": "2026-27", "per_mode": "per_36", "sort_by": "apg"})
+    assert res_p36.status_code == 200
+    assert res_p36.json()["players"][0]["player_id"] == 1628401
+
+    # Player profile exposes defensive ratings, Def On/Off, and league percentiles
+    prof = c.get("/api/players/1641705")
+    assert prof.status_code == 200
+    body = prof.json()
+    s0 = body["seasons"][0]
+    assert s0["def_rating"] == 99.9
+    assert s0["def_on_off"] == -15.0
+    pcts = body["percentiles"]
+    assert pcts is not None
+    assert pcts["ppg"]["rank"] == 1
+    assert pcts["ppg"]["percentile"] == 99
+    assert pcts["def_rating"]["rank"] == 1
+    assert pcts["def_rating"]["percentile"] == 99
+    assert pcts["def_on_off"]["rank"] == 1
+    assert pcts["def_on_off"]["percentile"] == 99
+
+
+
 
 

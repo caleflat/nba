@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -38,6 +39,8 @@ from nba_core.api.schemas import (
     LineupsResponse,
     MetaResponse,
     PbpEventOut,
+    PlayerMetricRankOut,
+    PlayerPercentilesOut,
     PlayerProfileResponse,
     PlayerSeasonSplitOut,
     PlayerStatOut,
@@ -64,13 +67,17 @@ from nba_core.db import get_connection
 ALLOWED_PLAYER_SORTS = {
     "ppg": "s.pts / GREATEST(s.gp, 1)",
     "rpg": "s.reb / GREATEST(s.gp, 1)",
+    "dreb_pg": "s.dreb / GREATEST(s.gp, 1)",
     "apg": "s.ast / GREATEST(s.gp, 1)",
     "spg": "s.stl / GREATEST(s.gp, 1)",
     "bpg": "s.blk / GREATEST(s.gp, 1)",
+    "stocks_pg": "(s.stl + s.blk) / GREATEST(s.gp, 1)",
+    "pf_pg": "s.pf / GREATEST(s.gp, 1)",
     "tov_pg": "s.tov / GREATEST(s.gp, 1)",
     "mpg": "s.minutes / GREATEST(s.gp, 1)",
     "minutes": "s.minutes",
     "gp": "s.gp",
+    "age": "COALESCE(s.age, p.age)",
     "fgm_pg": "s.fgm / GREATEST(s.gp, 1)",
     "fga_pg": "s.fga / GREATEST(s.gp, 1)",
     "fg_pct": "CASE WHEN s.fga > 0 THEN s.fgm / s.fga ELSE 0.0 END",
@@ -81,12 +88,164 @@ ALLOWED_PLAYER_SORTS = {
     "ts_pct": "COALESCE(s.ts_pct, 0.0)",
     "efg_pct": "COALESCE(s.efg_pct, 0.0)",
     "usg_pct": "COALESCE(s.usg_pct, 0.0)",
+    "ast_pct": "s.ast_pct",
+    "reb_pct": "s.reb_pct",
     "plus_minus_pg": "s.plus_minus / GREATEST(s.gp, 1)",
+    "off_rating": "s.off_rating",
+    "def_rating": "s.def_rating",
+    "net_rating": "s.net_rating",
+    "def_on_off": "di.def_on_off",
     "pts_total": "s.pts",
     "reb_total": "s.reb",
     "ast_total": "s.ast",
     "fg3m_total": "s.fg3m",
 }
+
+# Box-count sort keys that scale with per_mode (per_game / totals / per_36)
+_SCALED_SORT_TOTAL_EXPR: dict[str, str] = {
+    "ppg": "s.pts",
+    "rpg": "s.reb",
+    "dreb_pg": "s.dreb",
+    "apg": "s.ast",
+    "spg": "s.stl",
+    "bpg": "s.blk",
+    "stocks_pg": "(s.stl + s.blk)",
+    "pf_pg": "s.pf",
+    "tov_pg": "s.tov",
+    "fgm_pg": "s.fgm",
+    "fga_pg": "s.fga",
+    "fg3m_pg": "s.fg3m",
+    "fg3a_pg": "s.fg3a",
+}
+
+
+def _resolve_player_sort(sort_by: str, per_mode: str) -> str:
+    """Resolve SQL sort expression matching the displayed values for the active per_mode."""
+    if sort_by == "mpg" and per_mode == "totals":
+        return "s.minutes"
+    tot_expr = _SCALED_SORT_TOTAL_EXPR.get(sort_by)
+    if tot_expr:
+        if per_mode == "totals":
+            return tot_expr
+        if per_mode == "per_36":
+            return f"({tot_expr} * 36.0) / GREATEST(s.minutes, 1.0)"
+    return ALLOWED_PLAYER_SORTS.get(sort_by, ALLOWED_PLAYER_SORTS["ppg"])
+
+
+# Whitelisted custom filter definitions: key -> (SQL expression, is_percentage_0_to_1)
+ALLOWED_CUSTOM_FILTERS: dict[str, tuple[str, bool]] = {
+    "ppg": ("s.pts / GREATEST(s.gp, 1)", False),
+    "rpg": ("s.reb / GREATEST(s.gp, 1)", False),
+    "dreb_pg": ("s.dreb / GREATEST(s.gp, 1)", False),
+    "apg": ("s.ast / GREATEST(s.gp, 1)", False),
+    "spg": ("s.stl / GREATEST(s.gp, 1)", False),
+    "bpg": ("s.blk / GREATEST(s.gp, 1)", False),
+    "stocks_pg": ("(s.stl + s.blk) / GREATEST(s.gp, 1)", False),
+    "pf_pg": ("s.pf / GREATEST(s.gp, 1)", False),
+    "tov_pg": ("s.tov / GREATEST(s.gp, 1)", False),
+    "mpg": ("s.minutes / GREATEST(s.gp, 1)", False),
+    "gp": ("s.gp", False),
+    "age": ("COALESCE(s.age, p.age)", False),
+    "fg_pct": ("CASE WHEN s.fga > 0 THEN s.fgm / s.fga ELSE 0.0 END", True),
+    "fg3m_pg": ("s.fg3m / GREATEST(s.gp, 1)", False),
+    "fg3_pct": ("CASE WHEN s.fg3a > 0 THEN s.fg3m / s.fg3a ELSE 0.0 END", True),
+    "ft_pct": ("CASE WHEN s.fta > 0 THEN s.ftm / s.fta ELSE 0.0 END", True),
+    "ts_pct": ("COALESCE(s.ts_pct, 0.0)", True),
+    "efg_pct": ("COALESCE(s.efg_pct, 0.0)", True),
+    "usg_pct": ("COALESCE(s.usg_pct, 0.0)", True),
+    "ast_pct": ("s.ast_pct", True),
+    "reb_pct": ("s.reb_pct", True),
+    "plus_minus_pg": ("s.plus_minus / GREATEST(s.gp, 1)", False),
+    "off_rating": ("s.off_rating", False),
+    "def_rating": ("s.def_rating", False),
+    "net_rating": ("s.net_rating", False),
+    "def_on_off": ("di.def_on_off", False),
+}
+
+_CUSTOM_FILTER_OPS = {"gte": ">=", "lte": "<=", "gt": ">", "lt": "<", "eq": "="}
+
+_DEF_ON_OFF_CTE = """
+WITH team_stint_totals AS (
+    SELECT team_id, SUM(opp_pts) AS tot_opp_pts, SUM(poss) AS tot_poss
+    FROM (
+        SELECT home_team_id AS team_id, away_pts AS opp_pts, possessions AS poss
+        FROM fact_lineup_stints WHERE season = ?
+        UNION ALL
+        SELECT away_team_id AS team_id, home_pts AS opp_pts, possessions AS poss
+        FROM fact_lineup_stints WHERE season = ?
+    )
+    GROUP BY team_id
+),
+player_stint_on AS (
+    SELECT CAST(pid AS BIGINT) AS player_id, team_id, SUM(opp_pts) AS on_opp_pts, SUM(poss) AS on_poss
+    FROM (
+        SELECT unnest(string_split(home_player_ids, ',')) AS pid,
+               home_team_id AS team_id, away_pts AS opp_pts, possessions AS poss
+        FROM fact_lineup_stints
+        WHERE season = ? AND home_player_ids IS NOT NULL AND home_player_ids != ''
+        UNION ALL
+        SELECT unnest(string_split(away_player_ids, ',')) AS pid,
+               away_team_id AS team_id, home_pts AS opp_pts, possessions AS poss
+        FROM fact_lineup_stints
+        WHERE season = ? AND away_player_ids IS NOT NULL AND away_player_ids != ''
+    )
+    WHERE pid != ''
+    GROUP BY 1, 2
+),
+def_impact AS (
+    SELECT
+        po.player_id,
+        CASE
+            WHEN po.on_poss >= 50 AND (tt.tot_poss - po.on_poss) >= 50
+            THEN ROUND(
+                (100.0 * po.on_opp_pts / po.on_poss)
+                - (100.0 * (tt.tot_opp_pts - po.on_opp_pts) / (tt.tot_poss - po.on_poss)),
+                1
+            )
+            ELSE NULL
+        END AS def_on_off
+    FROM player_stint_on po
+    JOIN team_stint_totals tt ON tt.team_id = po.team_id
+    QUALIFY ROW_NUMBER() OVER (PARTITION BY po.player_id ORDER BY po.on_poss DESC) = 1
+)
+"""
+
+
+def _parse_custom_filters(raw: str | None) -> list[tuple[str, float]]:
+    """Parse whitelisted `metric:op:value` comma-separated custom filter SQL predicates."""
+    if not raw:
+        return []
+    parsed: list[tuple[str, float]] = []
+    for chunk in raw.split(",")[:12]:
+        parts = [p.strip() for p in chunk.split(":")]
+        if len(parts) != 3:
+            continue
+        metric, op_key, val_str = parts
+        spec = ALLOWED_CUSTOM_FILTERS.get(metric)
+        sql_op = _CUSTOM_FILTER_OPS.get(op_key)
+        if not spec or not sql_op:
+            continue
+        try:
+            val = float(val_str)
+        except ValueError:
+            continue
+        if not math.isfinite(val):
+            continue
+        expr, is_pct = spec
+        if is_pct and abs(val) > 1.0:
+            val = val / 100.0
+        if op_key == "eq":
+            if metric == "age" and val == int(val):
+                parsed.append((f"FLOOR({expr}) = ?", float(int(val))))
+            elif metric == "gp":
+                parsed.append((f"({expr}) = ?", val))
+            elif is_pct:
+                parsed.append((f"ROUND(({expr}), 3) = ROUND(?, 3)", val))
+            else:
+                parsed.append((f"ROUND(({expr}), 1) = ROUND(?, 1)", val))
+        else:
+            parsed.append((f"({expr}) {sql_op} ?", val))
+    return parsed
 
 ALLOWED_LINEUP_SORTS = {
     "net_rating": "l.net_rating",
@@ -292,6 +451,12 @@ def _row_to_player_stat(r: tuple, rank: int, per_mode: str = "per_game") -> Play
     ts = float(r[27]) if r[27] is not None else (pts / max(1.0, 2.0 * (fga + 0.44 * fta)))
     efg = float(r[28]) if r[28] is not None else ((fgm + 0.5 * fg3m) / max(1.0, fga))
     usg = float(r[29]) if r[29] is not None else 0.0
+    off_rtg = round(float(r[31]), 1) if len(r) > 31 and r[31] is not None else None
+    def_rtg = round(float(r[32]), 1) if len(r) > 32 and r[32] is not None else None
+    net_rtg = round(float(r[33]), 1) if len(r) > 33 and r[33] is not None else None
+    ast_pct = round(float(r[34]), 4) if len(r) > 34 and r[34] is not None else None
+    reb_pct = round(float(r[35]), 4) if len(r) > 35 and r[35] is not None else None
+    def_on_off = round(float(r[36]), 1) if len(r) > 36 and r[36] is not None else None
 
     return PlayerStatOut(
         rank=rank,
@@ -332,10 +497,20 @@ def _row_to_player_stat(r: tuple, rank: int, per_mode: str = "per_game") -> Play
         plus_minus_pg=round(pm / gp, 1),
         pts_total=int(round(pts)),
         reb_total=int(round(reb)),
+        dreb_total=int(round(dreb)),
         ast_total=int(round(ast)),
         stl_total=int(round(stl)),
         blk_total=int(round(blk)),
+        stocks_pg=round((stl + blk) * scale, 1),
+        stocks_total=int(round(stl + blk)),
+        pf_total=int(round(pf)),
         fg3m_total=int(round(fg3m)),
+        off_rating=off_rtg,
+        def_rating=def_rtg,
+        net_rating=net_rtg,
+        def_on_off=def_on_off,
+        ast_pct=ast_pct,
+        reb_pct=reb_pct,
     )
 
 
@@ -1010,16 +1185,24 @@ def create_app(db_path: Path | None = None) -> FastAPI:
         season: str = Query(default=settings.current_season),
         per_mode: Literal["per_game", "totals", "per_36"] = Query(default="per_game"),
         team: str | None = Query(default=None, description="Team abbreviation, e.g. BOS"),
-        position: str | None = Query(default=None, description="Position filter: G, F, C"),
+        conference: Literal["East", "West"] | None = Query(default=None),
+        position: str | None = Query(default=None, description="Position filter: G, PG, SG, F, SF, PF, C"),
         min_gp: int = Query(default=1, ge=0),
         min_minutes: float = Query(default=0.0, ge=0.0),
+        min_mpg: float | None = Query(default=None, ge=0.0, le=48.0),
+        min_age: float | None = Query(default=None, ge=15.0, le=50.0),
+        max_age: float | None = Query(default=None, ge=15.0, le=50.0),
+        filters: str | None = Query(
+            default=None,
+            description="Comma-separated metric:op:value custom rules, e.g. ppg:gte:20,def_rating:lte:108",
+        ),
         search: str | None = Query(default=None),
         sort_by: str = Query(default="ppg"),
         sort_dir: Literal["asc", "desc"] = Query(default="desc"),
         limit: int = Query(default=100, ge=1, le=600),
         offset: int = Query(default=0, ge=0),
     ) -> PlayerStatsResponse:
-        sort_col = ALLOWED_PLAYER_SORTS.get(sort_by, ALLOWED_PLAYER_SORTS["ppg"])
+        sort_col = _resolve_player_sort(sort_by, per_mode)
         direction = "ASC" if sort_dir == "asc" else "DESC"
 
         where = ["s.season = ?", "s.gp >= ?", "s.minutes >= ?"]
@@ -1028,31 +1211,41 @@ def create_app(db_path: Path | None = None) -> FastAPI:
         if team:
             where.append("t.abbr = ?")
             params.append(team.upper())
+        if conference:
+            where.append("LOWER(t.conference) = ?")
+            params.append(conference.lower())
         if position and position.upper() != "ALL":
-            where.append("COALESCE(s.position, p.position, '') LIKE ?")
-            params.append(f"%{position.upper()}%")
+            pos_up = position.upper()
+            if pos_up in ("PG", "SG", "SF", "PF"):
+                where.append("UPPER(COALESCE(s.position, p.position, '')) = ?")
+                params.append(pos_up)
+            else:
+                where.append("UPPER(COALESCE(s.position, p.position, '')) LIKE ?")
+                params.append(f"%{pos_up}%")
+        if min_mpg is not None:
+            where.append("(s.minutes / GREATEST(s.gp, 1)) >= ?")
+            params.append(min_mpg)
+        if min_age is not None:
+            where.append("COALESCE(s.age, p.age) >= ?")
+            params.append(min_age)
+        if max_age is not None:
+            where.append("COALESCE(s.age, p.age) <= ?")
+            params.append(max_age)
         if search:
             where.append("LOWER(strip_accents(p.full_name)) LIKE ?")
             params.append(f"%{_fold_accents(search.strip())}%")
 
+        for clause_sql, val in _parse_custom_filters(filters):
+            where.append(clause_sql)
+            params.append(val)
+
         where_sql = " AND ".join(where)
+        cte_params = [season, season, season, season]
         conn = _conn()
         try:
-            total_count = int(
-                conn.execute(
-                    f"""
-                    SELECT COUNT(*)
-                    FROM fact_player_season_stats s
-                    JOIN dim_players p ON p.player_id = s.player_id
-                    JOIN dim_teams t ON t.team_id = s.team_id
-                    WHERE {where_sql}
-                    """,
-                    params,
-                ).fetchone()[0]
-            )
-
             rows = conn.execute(
                 f"""
+                {_DEF_ON_OFF_CTE}
                 SELECT
                     s.season, s.player_id, p.full_name,
                     s.team_id, t.abbr, t.primary_color,
@@ -1060,19 +1253,43 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                     s.gp, s.minutes,
                     s.pts, s.reb, s.oreb, s.dreb, s.ast, s.stl, s.blk, s.tov, s.pf,
                     s.fgm, s.fga, s.fg3m, s.fg3a, s.ftm, s.fta, s.plus_minus,
-                    s.ts_pct, s.efg_pct, s.usg_pct, p.weight
+                    s.ts_pct, s.efg_pct, s.usg_pct, p.weight,
+                    s.off_rating, s.def_rating, s.net_rating, s.ast_pct, s.reb_pct,
+                    di.def_on_off,
+                    COUNT(*) OVER() AS _total_count
                 FROM fact_player_season_stats s
                 JOIN dim_players p ON p.player_id = s.player_id
                 JOIN dim_teams t ON t.team_id = s.team_id
+                LEFT JOIN def_impact di ON di.player_id = s.player_id
                 WHERE {where_sql}
-                ORDER BY {sort_col} {direction}, s.minutes DESC
+                ORDER BY {sort_col} {direction} NULLS LAST, s.minutes DESC
                 LIMIT ? OFFSET ?
                 """,
-                [*params, limit, offset],
+                [*cte_params, *params, limit, offset],
             ).fetchall()
 
+            if rows:
+                total_count = int(rows[0][-1])
+            elif offset > 0:
+                total_count = int(
+                    conn.execute(
+                        f"""
+                        {_DEF_ON_OFF_CTE}
+                        SELECT COUNT(*)
+                        FROM fact_player_season_stats s
+                        JOIN dim_players p ON p.player_id = s.player_id
+                        JOIN dim_teams t ON t.team_id = s.team_id
+                        LEFT JOIN def_impact di ON di.player_id = s.player_id
+                        WHERE {where_sql}
+                        """,
+                        [*cte_params, *params],
+                    ).fetchone()[0]
+                )
+            else:
+                total_count = 0
+
             players = [
-                _row_to_player_stat(r, rank=offset + idx + 1, per_mode=per_mode)
+                _row_to_player_stat(r[:-1], rank=offset + idx + 1, per_mode=per_mode)
                 for idx, r in enumerate(rows)
             ]
             return PlayerStatsResponse(
@@ -1110,7 +1327,8 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                     s.age, s.gp, s.minutes,
                     s.pts, s.reb, s.ast, s.stl, s.blk, s.tov,
                     s.fgm, s.fga, s.fg3m, s.fg3a, s.ftm, s.fta,
-                    s.ts_pct, s.efg_pct, s.plus_minus
+                    s.ts_pct, s.efg_pct, s.plus_minus,
+                    s.dreb, s.pf, s.off_rating, s.def_rating, s.net_rating
                 FROM fact_player_season_stats s
                 JOIN dim_teams t ON t.team_id = s.team_id
                 WHERE s.player_id = ?
@@ -1119,10 +1337,60 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 [player_id],
             ).fetchall()
 
+            # Compute per-season Defensive On/Off from lineup stints for this player
+            on_off_by_season: dict[str, float] = {}
+            pid_needle = f"%,{player_id},%"
+            stint_seasons = conn.execute(
+                """
+                WITH player_on AS (
+                    SELECT season, team_id, SUM(opp_pts) AS on_opp_pts, SUM(poss) AS on_poss
+                    FROM (
+                        SELECT season, home_team_id AS team_id, away_pts AS opp_pts, possessions AS poss
+                        FROM fact_lineup_stints
+                        WHERE (',' || home_player_ids || ',') LIKE ?
+                        UNION ALL
+                        SELECT season, away_team_id AS team_id, home_pts AS opp_pts, possessions AS poss
+                        FROM fact_lineup_stints
+                        WHERE (',' || away_player_ids || ',') LIKE ?
+                    )
+                    GROUP BY season, team_id
+                ),
+                team_tot AS (
+                    SELECT s.season, s.team_id, SUM(s.opp_pts) AS tot_opp_pts, SUM(s.poss) AS tot_poss
+                    FROM (
+                        SELECT season, home_team_id AS team_id, away_pts AS opp_pts, possessions AS poss
+                        FROM fact_lineup_stints
+                        UNION ALL
+                        SELECT season, away_team_id AS team_id, home_pts AS opp_pts, possessions AS poss
+                        FROM fact_lineup_stints
+                    ) s
+                    JOIN player_on po ON po.season = s.season AND po.team_id = s.team_id
+                    GROUP BY s.season, s.team_id
+                )
+                SELECT
+                    po.season,
+                    ROUND(
+                        (100.0 * po.on_opp_pts / po.on_poss)
+                        - (100.0 * (tt.tot_opp_pts - po.on_opp_pts) / (tt.tot_poss - po.on_poss)),
+                        1
+                    ) AS def_on_off
+                FROM player_on po
+                JOIN team_tot tt ON tt.season = po.season AND tt.team_id = po.team_id
+                WHERE po.on_poss >= 50 AND (tt.tot_poss - po.on_poss) >= 50
+                QUALIFY ROW_NUMBER() OVER (PARTITION BY po.season ORDER BY po.on_poss DESC) = 1
+                """,
+                [pid_needle, pid_needle],
+            ).fetchall()
+            for s_key, val in stint_seasons:
+                if val is not None:
+                    on_off_by_season[str(s_key)] = round(float(val), 1)
+
             splits: list[PlayerSeasonSplitOut] = []
             tot_gp = 0
-            tot_min = tot_pts = tot_reb = tot_ast = tot_stl = tot_blk = tot_tov = 0.0
+            tot_min = tot_pts = tot_reb = tot_dreb = tot_ast = tot_stl = tot_blk = tot_tov = tot_pf = 0.0
             tot_fgm = tot_fga = tot_fg3m = tot_fg3a = tot_ftm = tot_fta = tot_pm = 0.0
+            ortg_w_sum = drtg_w_sum = on_off_w_sum = 0.0
+            ortg_w_min = drtg_w_min = on_off_w_min = 0.0
 
             for r in season_rows:
                 gp = max(1, int(r[5]))
@@ -1135,15 +1403,24 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 ts = float(r[19]) if r[19] is not None else (pts / max(1.0, 2.0 * (fga + 0.44 * fta)))
                 efg = float(r[20]) if r[20] is not None else ((fgm + 0.5 * fg3m) / max(1.0, fga))
                 pm = float(r[21])
+                dreb = float(r[22]) if r[22] is not None else 0.0
+                pf = float(r[23]) if r[23] is not None else 0.0
+                off_rtg = round(float(r[24]), 1) if r[24] is not None else None
+                def_rtg = round(float(r[25]), 1) if r[25] is not None else None
+                net_rtg = round(float(r[26]), 1) if r[26] is not None else None
+                s_str = str(r[0])
+                def_on_off = on_off_by_season.get(s_str)
 
                 tot_gp += int(r[5])
                 tot_min += mins
                 tot_pts += pts
                 tot_reb += reb
+                tot_dreb += dreb
                 tot_ast += ast
                 tot_stl += stl
                 tot_blk += blk
                 tot_tov += tov
+                tot_pf += pf
                 tot_fgm += fgm
                 tot_fga += fga
                 tot_fg3m += fg3m
@@ -1151,10 +1428,19 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 tot_ftm += ftm
                 tot_fta += fta
                 tot_pm += pm
+                if off_rtg is not None and mins > 0:
+                    ortg_w_sum += off_rtg * mins
+                    ortg_w_min += mins
+                if def_rtg is not None and mins > 0:
+                    drtg_w_sum += def_rtg * mins
+                    drtg_w_min += mins
+                if def_on_off is not None and mins > 0:
+                    on_off_w_sum += def_on_off * mins
+                    on_off_w_min += mins
 
                 splits.append(
                     PlayerSeasonSplitOut(
-                        season=str(r[0]),
+                        season=s_str,
                         team_id=int(r[1]),
                         team_abbr=str(r[2]),
                         team_color=str(r[3]),
@@ -1163,9 +1449,12 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                         mpg=round(mins / gp, 1),
                         ppg=round(pts / gp, 1),
                         rpg=round(reb / gp, 1),
+                        dreb_pg=round(dreb / gp, 1),
                         apg=round(ast / gp, 1),
                         spg=round(stl / gp, 1),
                         bpg=round(blk / gp, 1),
+                        stocks_pg=round((stl + blk) / gp, 1),
+                        pf_pg=round(pf / gp, 1),
                         tov_pg=round(tov / gp, 1),
                         fgm_pg=round(fgm / gp, 1),
                         fga_pg=round(fga / gp, 1),
@@ -1179,11 +1468,23 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                         ts_pct=round(ts, 4),
                         efg_pct=round(efg, 4),
                         plus_minus_pg=round(pm / gp, 1),
+                        off_rating=off_rtg,
+                        def_rating=def_rtg,
+                        net_rating=net_rtg,
+                        def_on_off=def_on_off,
                     )
                 )
 
             career = None
             if tot_gp > 0:
+                c_ortg = round(ortg_w_sum / ortg_w_min, 1) if ortg_w_min > 0 else None
+                c_drtg = round(drtg_w_sum / drtg_w_min, 1) if drtg_w_min > 0 else None
+                c_net = (
+                    round(c_ortg - c_drtg, 1)
+                    if c_ortg is not None and c_drtg is not None
+                    else None
+                )
+                c_on_off = round(on_off_w_sum / on_off_w_min, 1) if on_off_w_min > 0 else None
                 career = PlayerSeasonSplitOut(
                     season="Career (5 Yr)",
                     team_id=int(splits[0].team_id) if splits else int(bio[2] or 0),
@@ -1194,9 +1495,12 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                     mpg=round(tot_min / tot_gp, 1),
                     ppg=round(tot_pts / tot_gp, 1),
                     rpg=round(tot_reb / tot_gp, 1),
+                    dreb_pg=round(tot_dreb / tot_gp, 1),
                     apg=round(tot_ast / tot_gp, 1),
                     spg=round(tot_stl / tot_gp, 1),
                     bpg=round(tot_blk / tot_gp, 1),
+                    stocks_pg=round((tot_stl + tot_blk) / tot_gp, 1),
+                    pf_pg=round(tot_pf / tot_gp, 1),
                     tov_pg=round(tot_tov / tot_gp, 1),
                     fgm_pg=round(tot_fgm / tot_gp, 1),
                     fga_pg=round(tot_fga / tot_gp, 1),
@@ -1210,9 +1514,96 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                     ts_pct=round(tot_pts / max(1.0, 2.0 * (tot_fga + 0.44 * tot_fta)), 4),
                     efg_pct=round((tot_fgm + 0.5 * tot_fg3m) / max(1.0, tot_fga), 4),
                     plus_minus_pg=round(tot_pm / tot_gp, 1),
+                    off_rating=c_ortg,
+                    def_rating=c_drtg,
+                    net_rating=c_net,
+                    def_on_off=c_on_off,
                 )
 
             latest_season = splits[0].season if splits else settings.current_season
+
+            # Compute league percentiles & exact ranks for the player's latest season
+            percentiles_out: PlayerPercentilesOut | None = None
+            if splits:
+                latest_split = splits[0]
+                pool_rows = conn.execute(
+                    f"""
+                    {_DEF_ON_OFF_CTE}
+                    SELECT
+                        s.player_id,
+                        s.gp,
+                        s.minutes,
+                        s.pts / GREATEST(s.gp, 1) AS ppg,
+                        s.reb / GREATEST(s.gp, 1) AS rpg,
+                        s.ast / GREATEST(s.gp, 1) AS apg,
+                        COALESCE(s.ts_pct, s.pts / GREATEST(2.0 * (s.fga + 0.44 * s.fta), 1.0)) AS ts_pct,
+                        s.def_rating,
+                        di.def_on_off
+                    FROM fact_player_season_stats s
+                    LEFT JOIN def_impact di ON di.player_id = s.player_id
+                    WHERE s.season = ? AND s.gp >= 1
+                    """,
+                    [latest_season, latest_season, latest_season, latest_season, latest_season],
+                ).fetchall()
+
+                min_gp_req, min_min_req = 10, 100
+                qual_rows = [
+                    r for r in pool_rows if int(r[1]) >= min_gp_req and float(r[2]) >= min_min_req
+                ]
+                if len(qual_rows) < 20:
+                    min_gp_req, min_min_req = 1, 0
+                    qual_rows = list(pool_rows)
+
+                is_qualified = any(int(r[0]) == player_id for r in qual_rows)
+                target_row = next((r for r in pool_rows if int(r[0]) == player_id), None)
+
+                def _target_val(col_idx: int, fallback: float | None) -> float | None:
+                    if target_row is not None and target_row[col_idx] is not None:
+                        return float(target_row[col_idx])
+                    return fallback
+
+                def _rank_metric(
+                    val: float | None, col_idx: int, *, lower_is_better: bool = False
+                ) -> PlayerMetricRankOut | None:
+                    if val is None:
+                        return None
+                    vals = [float(r[col_idx]) for r in qual_rows if r[col_idx] is not None]
+                    if not vals:
+                        return None
+                    if not is_qualified:
+                        vals = [*vals, float(val)]
+                    n = len(vals)
+                    if lower_is_better:
+                        better = sum(1 for v in vals if v < val)
+                        worse = sum(1 for v in vals if v > val)
+                    else:
+                        better = sum(1 for v in vals if v > val)
+                        worse = sum(1 for v in vals if v < val)
+                    pct = (
+                        99
+                        if n <= 1
+                        else max(1, min(99, int(round(100.0 * worse / max(1, n - 1)))))
+                    )
+                    return PlayerMetricRankOut(percentile=pct, rank=better + 1, pool_size=n)
+
+                percentiles_out = PlayerPercentilesOut(
+                    season=latest_season,
+                    qualified=is_qualified,
+                    pool_size=len(qual_rows),
+                    min_gp=min_gp_req,
+                    min_minutes=min_min_req,
+                    ppg=_rank_metric(_target_val(3, latest_split.ppg), 3),
+                    rpg=_rank_metric(_target_val(4, latest_split.rpg), 4),
+                    apg=_rank_metric(_target_val(5, latest_split.apg), 5),
+                    ts_pct=_rank_metric(_target_val(6, latest_split.ts_pct), 6),
+                    def_rating=_rank_metric(
+                        _target_val(7, latest_split.def_rating), 7, lower_is_better=True
+                    ),
+                    def_on_off=_rank_metric(
+                        _target_val(8, latest_split.def_on_off), 8, lower_is_better=True
+                    ),
+                )
+
             lineup_rows = conn.execute(
                 """
                 SELECT
@@ -1245,6 +1636,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 weight=int(bio[10]) if bio[10] is not None else None,
                 seasons=splits,
                 career=career,
+                percentiles=percentiles_out,
                 top_lineups=[_row_to_lineup(r) for r in lineup_rows],
             )
         finally:
@@ -1267,7 +1659,8 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 raise HTTPException(status_code=404, detail=f"Team {abbr} not found")
 
             roster_rows = conn.execute(
-                """
+                f"""
+                {_DEF_ON_OFF_CTE}
                 SELECT
                     s.season, s.player_id, p.full_name,
                     s.team_id, t.abbr, t.primary_color,
@@ -1275,14 +1668,17 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                     s.gp, s.minutes,
                     s.pts, s.reb, s.oreb, s.dreb, s.ast, s.stl, s.blk, s.tov, s.pf,
                     s.fgm, s.fga, s.fg3m, s.fg3a, s.ftm, s.fta, s.plus_minus,
-                    s.ts_pct, s.efg_pct, s.usg_pct, p.weight
+                    s.ts_pct, s.efg_pct, s.usg_pct, p.weight,
+                    s.off_rating, s.def_rating, s.net_rating, s.ast_pct, s.reb_pct,
+                    di.def_on_off
                 FROM fact_player_season_stats s
                 JOIN dim_players p ON p.player_id = s.player_id
                 JOIN dim_teams t ON t.team_id = s.team_id
+                LEFT JOIN def_impact di ON di.player_id = s.player_id
                 WHERE s.season = ? AND t.abbr = ?
                 ORDER BY (s.pts / GREATEST(s.gp, 1)) DESC, s.minutes DESC
                 """,
-                [season, target_abbr],
+                [season, season, season, season, season, target_abbr],
             ).fetchall()
             roster = [_row_to_player_stat(r, rank=i + 1) for i, r in enumerate(roster_rows)]
 

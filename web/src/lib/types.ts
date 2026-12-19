@@ -160,10 +160,20 @@ export interface PlayerStat {
   plus_minus_pg: number;
   pts_total: number;
   reb_total: number;
+  dreb_total?: number;
   ast_total: number;
   stl_total: number;
   blk_total: number;
+  stocks_pg?: number;
+  stocks_total?: number;
+  pf_total?: number;
   fg3m_total: number;
+  off_rating?: number | null;
+  def_rating?: number | null;
+  net_rating?: number | null;
+  def_on_off?: number | null;
+  ast_pct?: number | null;
+  reb_pct?: number | null;
 }
 
 export interface PlayerStatsResponse {
@@ -199,6 +209,33 @@ export interface PlayerSeasonSplit {
   ts_pct: number;
   efg_pct: number;
   plus_minus_pg: number;
+  dreb_pg?: number;
+  pf_pg?: number;
+  stocks_pg?: number;
+  off_rating?: number | null;
+  def_rating?: number | null;
+  net_rating?: number | null;
+  def_on_off?: number | null;
+}
+
+export interface PlayerMetricRank {
+  percentile: number;
+  rank: number;
+  pool_size: number;
+}
+
+export interface PlayerPercentiles {
+  season: string;
+  qualified: boolean;
+  pool_size: number;
+  min_gp: number;
+  min_minutes: number;
+  ppg?: PlayerMetricRank | null;
+  rpg?: PlayerMetricRank | null;
+  apg?: PlayerMetricRank | null;
+  ts_pct?: PlayerMetricRank | null;
+  def_rating?: PlayerMetricRank | null;
+  def_on_off?: PlayerMetricRank | null;
 }
 
 export interface PlayerProfileResponse {
@@ -215,6 +252,7 @@ export interface PlayerProfileResponse {
   weight: number | null;
   seasons: PlayerSeasonSplit[];
   career: PlayerSeasonSplit | null;
+  percentiles?: PlayerPercentiles | null;
   top_lineups: Lineup[];
 }
 

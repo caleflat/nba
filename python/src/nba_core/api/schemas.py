@@ -187,10 +187,20 @@ class PlayerStatOut(BaseModel):
     plus_minus_pg: float
     pts_total: int
     reb_total: int
+    dreb_total: int = 0
     ast_total: int
     stl_total: int
     blk_total: int
+    stocks_pg: float = 0.0
+    stocks_total: int = 0
+    pf_total: int = 0
     fg3m_total: int
+    off_rating: float | None = None
+    def_rating: float | None = None
+    net_rating: float | None = None
+    def_on_off: float | None = None
+    ast_pct: float | None = None
+    reb_pct: float | None = None
 
 
 class PlayerStatsResponse(BaseModel):
@@ -226,6 +236,33 @@ class PlayerSeasonSplitOut(BaseModel):
     ts_pct: float
     efg_pct: float
     plus_minus_pg: float
+    dreb_pg: float = 0.0
+    pf_pg: float = 0.0
+    stocks_pg: float = 0.0
+    off_rating: float | None = None
+    def_rating: float | None = None
+    net_rating: float | None = None
+    def_on_off: float | None = None
+
+
+class PlayerMetricRankOut(BaseModel):
+    percentile: int
+    rank: int
+    pool_size: int
+
+
+class PlayerPercentilesOut(BaseModel):
+    season: str
+    qualified: bool
+    pool_size: int
+    min_gp: int
+    min_minutes: int
+    ppg: PlayerMetricRankOut | None = None
+    rpg: PlayerMetricRankOut | None = None
+    apg: PlayerMetricRankOut | None = None
+    ts_pct: PlayerMetricRankOut | None = None
+    def_rating: PlayerMetricRankOut | None = None
+    def_on_off: PlayerMetricRankOut | None = None
 
 
 class PlayerProfileResponse(BaseModel):
@@ -242,6 +279,7 @@ class PlayerProfileResponse(BaseModel):
     weight: int | None
     seasons: list[PlayerSeasonSplitOut]
     career: PlayerSeasonSplitOut | None
+    percentiles: PlayerPercentilesOut | None = None
     top_lineups: list[LineupOut]
 
 
