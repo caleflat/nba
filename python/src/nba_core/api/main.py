@@ -14,7 +14,12 @@ import duckdb
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
-from nba_core.api.live_nba import _norm_name, fetch_game_boxscore, fetch_live_scoreboard
+from nba_core.api.live_nba import (
+    _fetch_espn_scoreboard,
+    _norm_name,
+    fetch_game_boxscore,
+    fetch_live_scoreboard,
+)
 from nba_core.api.mock_live import get_mock_engine, mock_live_enabled
 from nba_core.api.s3_sync import ensure_s3_db_synced
 from nba_core.api.schemas import (
@@ -684,31 +689,39 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 team_id_by_abbr=team_id_by_abbr,
             )
             if live and live["games"]:
-                games_out = [
-                    ScoreboardGameOut(
-                        game_id=g["game_id"],
-                        status=g["status"],
-                        status_text=g["status_text"],
-                        period=g["period"],
-                        game_clock=g["game_clock"],
-                        home_team_id=g["home_team_id"],
-                        home_abbr=g["home_abbr"],
-                        home_name=g["home_name"],
-                        home_color=team_colors.get(g["home_team_id"], "#64748b"),
-                        home_record=g["home_record"],
-                        home_score=g["home_score"],
-                        away_team_id=g["away_team_id"],
-                        away_abbr=g["away_abbr"],
-                        away_name=g["away_name"],
-                        away_color=team_colors.get(g["away_team_id"], "#64748b"),
-                        away_record=g["away_record"],
-                        away_score=g["away_score"],
-                        broadcast=g.get("broadcast"),
-                        home_leader=ScoreboardLeaderOut(**g["home_leader"]) if g["home_leader"] else None,
-                        away_leader=ScoreboardLeaderOut(**g["away_leader"]) if g["away_leader"] else None,
+                live_day = str(live.get("game_date") or "")
+                games_out = []
+                for g in live["games"]:
+                    h_tid = g["home_team_id"] or team_id_by_abbr.get(g["home_abbr"], 0)
+                    a_tid = g["away_team_id"] or team_id_by_abbr.get(g["away_abbr"], 0)
+                    mapped_gid = (
+                        nba_game_lookup.get((live_day, g["home_abbr"], g["away_abbr"]))
+                        or g["game_id"]
                     )
-                    for g in live["games"]
-                ]
+                    games_out.append(
+                        ScoreboardGameOut(
+                            game_id=mapped_gid,
+                            status=g["status"],
+                            status_text=g["status_text"],
+                            period=g["period"],
+                            game_clock=g["game_clock"],
+                            home_team_id=h_tid,
+                            home_abbr=g["home_abbr"],
+                            home_name=g["home_name"],
+                            home_color=team_colors.get(h_tid, "#64748b"),
+                            home_record=g["home_record"],
+                            home_score=g["home_score"],
+                            away_team_id=a_tid,
+                            away_abbr=g["away_abbr"],
+                            away_name=g["away_name"],
+                            away_color=team_colors.get(a_tid, "#64748b"),
+                            away_record=g["away_record"],
+                            away_score=g["away_score"],
+                            broadcast=g.get("broadcast"),
+                            home_leader=ScoreboardLeaderOut(**g["home_leader"]) if g["home_leader"] else None,
+                            away_leader=ScoreboardLeaderOut(**g["away_leader"]) if g["away_leader"] else None,
+                        )
+                    )
                 return ScoreboardResponse(
                     game_date=live["game_date"],
                     source=str(live.get("source") or "live_cdn"),
@@ -1502,6 +1515,78 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 """,
                 [settings.default_model_version, game_id],
             ).fetchone()
+            if not row:
+                # Resolve ESPN event IDs (e.g. from live WebSocket ticks) back to DuckDB NBA game_id
+                match_live = None
+                live_day_str = ""
+                for sb_candidate in (fetch_live_scoreboard(), _fetch_espn_scoreboard()):
+                    if not sb_candidate or not sb_candidate.get("games"):
+                        continue
+                    found = next(
+                        (
+                            lg
+                            for lg in sb_candidate["games"]
+                            if str(lg.get("espn_event_id") or "") == game_id
+                            or str(lg.get("game_id") or "") == game_id
+                        ),
+                        None,
+                    )
+                    if found:
+                        match_live = found
+                        live_day_str = str(sb_candidate.get("game_date") or "")
+                        break
+                if match_live:
+                    resolved_row = conn.execute(
+                        """
+                        SELECT g.game_id
+                        FROM fact_games g
+                        JOIN dim_teams ht ON ht.team_id = g.home_team_id
+                        JOIN dim_teams awt ON awt.team_id = g.away_team_id
+                        WHERE CAST(g.game_date AS VARCHAR) = ?
+                          AND ht.abbr = ? AND awt.abbr = ?
+                        LIMIT 1
+                        """,
+                        [
+                            live_day_str,
+                            match_live["home_abbr"],
+                            match_live["away_abbr"],
+                        ],
+                    ).fetchone()
+                    if resolved_row:
+                        game_id = str(resolved_row[0])
+                        row = conn.execute(
+                            """
+                            SELECT
+                                g.game_id, g.season, CAST(g.game_date AS VARCHAR), g.status,
+                                g.home_team_id, ht.abbr, ht.name, ht.primary_color, g.home_score,
+                                COALESCE(CAST(hts.wins AS VARCHAR) || '-' || CAST(hts.losses AS VARCHAR), '0-0'),
+                                COALESCE(g.home_b2b, FALSE), COALESCE(g.home_rest_days, 1),
+                                g.away_team_id, awt.abbr, awt.name, awt.primary_color, g.away_score,
+                                COALESCE(CAST(ats.wins AS VARCHAR) || '-' || CAST(ats.losses AS VARCHAR), '0-0'),
+                                COALESCE(g.away_b2b, FALSE), COALESCE(g.away_rest_days, 1),
+                                COALESCE(p.home_win_prob, 0.5), COALESCE(p.away_win_prob, 0.5),
+                                COALESCE(p.pred_home_margin, 0.0), COALESCE(p.pred_total, 224.0),
+                                EXISTS(SELECT 1 FROM fact_pbp pbp WHERE pbp.game_id = g.game_id) AS has_pbp,
+                                EXISTS(SELECT 1 FROM fact_shots sh WHERE sh.game_id = g.game_id) AS has_shots
+                            FROM fact_games g
+                            JOIN dim_teams ht ON ht.team_id = g.home_team_id
+                            JOIN dim_teams awt ON awt.team_id = g.away_team_id
+                            LEFT JOIN fact_team_season_stats hts ON hts.team_id = g.home_team_id AND hts.season = g.season
+                            LEFT JOIN fact_team_season_stats ats ON ats.team_id = g.away_team_id AND ats.season = g.season
+                            LEFT JOIN (
+                                SELECT
+                                    game_id, home_win_prob, away_win_prob, pred_home_margin, pred_total,
+                                    ROW_NUMBER() OVER (
+                                        PARTITION BY game_id
+                                        ORDER BY CASE model_version WHEN ? THEN 0 WHEN 'rapm_v3' THEN 1 ELSE 2 END
+                                    ) AS rn
+                                FROM mart_game_predictions
+                            ) p ON p.game_id = g.game_id AND p.rn = 1
+                            WHERE g.game_id = ?
+                            """,
+                            [settings.default_model_version, game_id],
+                        ).fetchone()
+
             if not row:
                 raise HTTPException(status_code=404, detail=f"Game {game_id} not found")
 
