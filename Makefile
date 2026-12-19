@@ -1,4 +1,4 @@
-.PHONY: setup setup-py setup-web dev dev-live api web seed ingest model test lint docker-up docker-down docker-build clean
+.PHONY: setup setup-py setup-web dev dev-live api web seed ingest model test lint visits docker-up docker-down docker-build clean
 
 PYTHON ?= /opt/homebrew/bin/python3.14
 VENV := python/.venv
@@ -54,6 +54,9 @@ test:
 lint:
 	$(VENV)/bin/ruff check python/src python/tests
 	cd web && npm run typecheck
+
+visits:
+	$(PY) -m nba_core.api.visits_cli --days $(or $(DAYS),7)
 
 docker-build:
 	docker compose build

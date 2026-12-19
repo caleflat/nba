@@ -522,6 +522,12 @@ class InjuriesResponse(BaseModel):
     injuries: list[InjuryEntryOut]
 
 
+class VisitIn(BaseModel):
+    session_id: str = ""
+    path: str = "/"
+    referrer: str | None = None
+
+
 # Resolve forward refs (PlayerProfileResponse -> LineupOut, GameDetailResponse -> ShotChartResponse)
 PlayerProfileResponse.model_rebuild()
 GameDetailResponse.model_rebuild()

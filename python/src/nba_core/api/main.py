@@ -11,7 +11,7 @@ from typing import Literal
 from zoneinfo import ZoneInfo
 
 import duckdb
-from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
 from nba_core.api.live_nba import (
@@ -54,7 +54,9 @@ from nba_core.api.schemas import (
     StandingsResponse,
     TeamDetailResponse,
     TeamMetaOut,
+    VisitIn,
 )
+from nba_core.api.visits import record_visit
 from nba_core.config import settings
 from nba_core.db import get_connection
 
@@ -1960,6 +1962,17 @@ def create_app(db_path: Path | None = None) -> FastAPI:
             dtd_count=dtd_count,
             injuries=[InjuryEntryOut(**i) for i in items],
         )
+
+    @app.post("/api/visit", status_code=204)
+    def post_visit(payload: VisitIn, request: Request) -> Response:
+        record_visit(
+            session_id=payload.session_id,
+            path=payload.path,
+            referrer=payload.referrer,
+            user_agent=request.headers.get("user-agent", ""),
+            headers=dict(request.headers),
+        )
+        return Response(status_code=204)
 
     # Local dev-only WebSocket simulator route (never registered when NBA_MOCK_LIVE is unset)
     if mock_live_enabled():

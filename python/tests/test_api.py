@@ -213,3 +213,22 @@ def test_cdn_pbp_parser() -> None:
     assert 0.0 < ev["home_win_prob"] < 0.5
 
 
+def test_visit_telemetry_helpers_and_endpoint(client: TestClient) -> None:
+    from nba_core.api.visits import clean_referrer, is_bot_user_agent, summarize_device
+
+    assert is_bot_user_agent("Googlebot/2.1")
+    assert not is_bot_user_agent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)")
+    assert summarize_device("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)") == "Desktop · macOS"
+    assert summarize_device("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)") == "Mobile · iOS"
+    assert clean_referrer("https://www.linkedin.com/in/cale-flatley/") == "linkedin.com"
+    assert clean_referrer("https://fiveonfive.amplify.app/games") == "Direct"
+    assert clean_referrer("") == "Direct"
+
+    resp = client.post(
+        "/api/visit",
+        json={"session_id": "abc123", "path": "/games", "referrer": "https://linkedin.com"},
+    )
+    assert resp.status_code == 204
+
+
+

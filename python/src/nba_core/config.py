@@ -31,7 +31,11 @@ class Settings(BaseSettings):
 
     nba_api_timeout: int = 30
     nba_api_delay_seconds: float = 0.75
-    cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
+    cors_origins: list[str] = [
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "https://fiveonfive.amplify.app",
+    ]
 
 
 settings = Settings()

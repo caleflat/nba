@@ -7,6 +7,7 @@ import { Moon, Sun } from "lucide-react";
 import { useAppContext } from "./AppProvider";
 import { ScoreboardTicker } from "./ScoreboardTicker";
 import { GlobalSearch } from "./GlobalSearch";
+import { VisitTracker } from "./VisitTracker";
 import { api } from "@/lib/api";
 
 const NAV_ITEMS = [
@@ -28,6 +29,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      <VisitTracker />
       <ScoreboardTicker />
 
       <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]">
