@@ -131,7 +131,7 @@ export default function GamesPage() {
               [
                 { id: "all", label: "Today & Recent" },
                 { id: "scheduled", label: "Upcoming" },
-                { id: "final", label: "Finals" },
+                { id: "final", label: "Results" },
               ] as const
             ).map((tab) => (
               <button
