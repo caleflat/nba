@@ -80,19 +80,24 @@ async function fetchJson<T>(
     return existing as Promise<T>;
   }
 
-  const promise = fetch(url)
-    .then(async (res) => {
-      if (!res.ok) {
-        const text = await res.text().catch(() => res.statusText);
-        throw new Error(`API error ${res.status}: ${text}`);
-      }
-      const data = (await res.json()) as T;
-      setCache(url, data, ttlMs);
-      return data;
-    })
-    .finally(() => {
-      INFLIGHT.delete(url);
-    });
+  const fetchWithColdStartRetry = async (): Promise<T> => {
+    let res = await fetch(url);
+    if (res.status === 502 || res.status === 503 || res.status === 504) {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      res = await fetch(url);
+    }
+    if (!res.ok) {
+      const text = await res.text().catch(() => res.statusText);
+      throw new Error(`API error ${res.status}: ${text}`);
+    }
+    const data = (await res.json()) as T;
+    setCache(url, data, ttlMs);
+    return data;
+  };
+
+  const promise = fetchWithColdStartRetry().finally(() => {
+    INFLIGHT.delete(url);
+  });
 
   INFLIGHT.set(url, promise);
   return promise;

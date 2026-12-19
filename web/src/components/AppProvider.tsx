@@ -225,17 +225,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  // Quietly warm core tab data after initial paint so tab navigation is instant
+  // Quietly warm core tab data ONLY after meta resolves (avoids cold-start thundering herd)
   useEffect(() => {
-    const currentSeason = meta?.current_season ?? "2026-27";
+    if (!meta) return;
+    const currentSeason = meta.current_season ?? "2026-27";
     const timer = window.setTimeout(() => {
       api.prefetchRouteData("/", season, currentSeason);
       api.prefetchRouteData("/games", season, currentSeason);
       api.prefetchRouteData("/stats", season, currentSeason);
       api.prefetchRouteData("/lineups", season, currentSeason);
-    }, 300);
+    }, 400);
     return () => window.clearTimeout(timer);
-  }, [season, meta?.current_season]);
+  }, [season, meta]);
 
   const toggleTheme = () => {
     setTheme((prev) => {
