@@ -15,7 +15,7 @@ function ShotChartContent() {
   const [team, setTeam] = useState(searchParams.get("team") || "");
   const [playerId, setPlayerId] = useState<string>(searchParams.get("player_id") || "");
   const [period, setPeriod] = useState<string>("");
-  const [mode, setMode] = useState<"hexbin" | "scatter">("hexbin");
+  const [mode, setMode] = useState<"heatmap" | "scatter">("heatmap");
 
   const initialRoster = api.peekPlayers({ season, team: team || undefined, limit: 300 });
   const initialShots = api.peekShots({
@@ -80,7 +80,7 @@ function ShotChartContent() {
           <div className="flex items-center gap-4">
             {(
               [
-                { id: "hexbin", label: "Hexbin" },
+                { id: "heatmap", label: "Heatmap" },
                 { id: "scatter", label: "Make / Miss" },
               ] as const
             ).map((m) => (

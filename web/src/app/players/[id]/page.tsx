@@ -20,7 +20,7 @@ export default function PlayerProfilePage({
   const [shotSeason, setShotSeason] = useState<string>(
     () => initialCached?.seasons?.[0]?.season ?? "2026-27"
   );
-  const [shotMode, setShotMode] = useState<"hexbin" | "scatter">("hexbin");
+  const [shotMode, setShotMode] = useState<"heatmap" | "scatter">("heatmap");
   const [shots, setShots] = useState<ShotChartResponse | null>(() =>
     initialCached
       ? api.peekShots({
@@ -277,7 +277,7 @@ export default function PlayerProfilePage({
                   </option>
                 ))}
               </select>
-              {(["hexbin", "scatter"] as const).map((m) => (
+              {(["heatmap", "scatter"] as const).map((m) => (
                 <button
                   key={m}
                   type="button"
@@ -288,7 +288,7 @@ export default function PlayerProfilePage({
                       : "border-[var(--border-subtle)] text-[var(--text-secondary)]"
                   }`}
                 >
-                  {m === "hexbin" ? "Hexbin" : "Make/Miss"}
+                  {m === "heatmap" ? "Heatmap" : "Make / Miss"}
                 </button>
               ))}
             </div>

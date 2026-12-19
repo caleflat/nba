@@ -86,7 +86,7 @@ export default function TeamHubPage({
   const [rosterMode, setRosterMode] = useState<RosterMode>("per_game");
   const [rosterSort, setRosterSort] = useState<RosterSortKey>("ppg");
   const [rosterDesc, setRosterDesc] = useState(true);
-  const [shotMode, setShotMode] = useState<"hexbin" | "scatter">("hexbin");
+  const [shotMode, setShotMode] = useState<"heatmap" | "scatter">("heatmap");
   const [lineupSort, setLineupSort] = useState<LineupSortKey>("possessions");
   const [loading, setLoading] = useState(() => !initialCached);
   const [error, setError] = useState<string | null>(null);
@@ -906,7 +906,7 @@ export default function TeamHubPage({
                 )}
               </div>
               <div className="flex items-center gap-1 text-[11px]">
-                {(["hexbin", "scatter"] as const).map((m) => (
+                {(["heatmap", "scatter"] as const).map((m) => (
                   <button
                     key={m}
                     type="button"
@@ -917,7 +917,7 @@ export default function TeamHubPage({
                         : "border-[var(--border-subtle)] text-[var(--text-secondary)]"
                     }`}
                   >
-                    {m === "hexbin" ? "Efficiency Hexbin" : "Make / Miss"}
+                    {m === "heatmap" ? "Heatmap" : "Make / Miss"}
                   </button>
                 ))}
               </div>
