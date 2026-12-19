@@ -1608,8 +1608,11 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 player_id_by_norm_name=player_name_map,
             )
             live_pbp_raw = box_raw.get("live_pbp") if box_raw else None
+            live_shots_raw = box_raw.get("live_shots") if box_raw else None
             boxscore_out = (
-                GameBoxScoreOut(**{k: v for k, v in box_raw.items() if k != "live_pbp"})
+                GameBoxScoreOut(
+                    **{k: v for k, v in box_raw.items() if k not in ("live_pbp", "live_shots")}
+                )
                 if box_raw
                 else None
             )
@@ -1658,7 +1661,57 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 ]
 
             shots_out = None
-            if game_out.has_shots:
+            if live_shots_raw and (game_out.status == "live" or not game_out.has_shots):
+                total_fga = len(live_shots_raw)
+                total_fgm = sum(1 for s in live_shots_raw if s["shot_made"])
+                total_fg3m = sum(
+                    1 for s in live_shots_raw if s["shot_made"] and s["shot_value"] == 3
+                )
+                total_pts = sum(s["shot_value"] for s in live_shots_raw if s["shot_made"])
+                zone_buckets: dict[str, list[int]] = {}
+                for s in live_shots_raw:
+                    zb = zone_buckets.setdefault(s["shot_zone_basic"], [0, 0, 0])
+                    zb[0] += 1
+                    if s["shot_made"]:
+                        zb[1] += 1
+                        zb[2] += s["shot_value"]
+                lg_defaults = {
+                    "Restricted Area": 0.65,
+                    "In The Paint (Non-RA)": 0.44,
+                    "Mid-Range": 0.42,
+                    "Left Corner 3": 0.39,
+                    "Right Corner 3": 0.39,
+                    "Above the Break 3": 0.36,
+                }
+                zone_summaries = [
+                    ShotZoneSummaryOut(
+                        zone=z_name,
+                        fga=vals[0],
+                        fgm=vals[1],
+                        fg_pct=round(vals[1] / max(1, vals[0]), 4),
+                        league_fg_pct=lg_defaults.get(z_name, 0.45),
+                        diff_vs_league=round(
+                            (vals[1] / max(1, vals[0])) - lg_defaults.get(z_name, 0.45), 4
+                        ),
+                        pps=round(vals[2] / max(1, vals[0]), 3),
+                        freq=round(vals[0] / max(1, total_fga), 4),
+                    )
+                    for z_name, vals in sorted(
+                        zone_buckets.items(), key=lambda kv: -kv[1][0]
+                    )
+                ]
+                shots_out = ShotChartResponse(
+                    season=game_out.season,
+                    total_fga=total_fga,
+                    total_fgm=total_fgm,
+                    fg_pct=round(total_fgm / max(1, total_fga), 4),
+                    efg_pct=round((total_fgm + 0.5 * total_fg3m) / max(1, total_fga), 4),
+                    pps=round(total_pts / max(1, total_fga), 3),
+                    zones=zone_summaries,
+                    shots=[ShotPointOut(**s) for s in live_shots_raw],
+                )
+                game_out.has_shots = True
+            elif game_out.has_shots:
                 shots_out = _query_shots(conn, season=game_out.season, game_id=game_id, limit=500)
 
             return GameDetailResponse(

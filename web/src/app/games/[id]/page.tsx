@@ -157,6 +157,9 @@ export default function GameDetailPage({
   const [hoveredEv, setHoveredEv] = useState<PbpEvent | null>(null);
   const [periodFilter, setPeriodFilter] = useState<number | "ALL">("ALL");
   const [shotTeamFilter, setShotTeamFilter] = useState<string>("ALL");
+  const [shotPlayerFilter, setShotPlayerFilter] = useState<string>("ALL");
+  const [shotPeriodFilter, setShotPeriodFilter] = useState<string>("ALL");
+  const [shotMode, setShotMode] = useState<"scatter" | "heatmap">("scatter");
   const [newEventNums, setNewEventNums] = useState<Set<number>>(new Set());
   const prevMaxEventRef = useRef<number>(
     initialCached?.pbp?.length ? initialCached.pbp[initialCached.pbp.length - 1].event_num : 0
@@ -296,10 +299,34 @@ export default function GameDetailPage({
     .slice()
     .reverse();
 
-  const filteredShots =
-    shots && shotTeamFilter !== "ALL"
-      ? shots.shots.filter((s) => s.team_abbr === shotTeamFilter)
-      : shots?.shots ?? [];
+  const shotPlayers = (() => {
+    const base =
+      shots && shotTeamFilter !== "ALL"
+        ? shots.shots.filter((s) => s.team_abbr === shotTeamFilter)
+        : shots?.shots ?? [];
+    const byPlayer = new Map<number, { id: number; name: string; team: string; fgm: number; fga: number }>();
+    for (const s of base) {
+      const cur = byPlayer.get(s.player_id) ?? {
+        id: s.player_id,
+        name: s.player_name,
+        team: s.team_abbr,
+        fgm: 0,
+        fga: 0,
+      };
+      cur.fga += 1;
+      if (s.shot_made) cur.fgm += 1;
+      byPlayer.set(s.player_id, cur);
+    }
+    return Array.from(byPlayer.values()).sort((a, b) => b.fga - a.fga || a.name.localeCompare(b.name));
+  })();
+
+  const filteredShots = (shots?.shots ?? []).filter((s) => {
+    if (shotTeamFilter !== "ALL" && s.team_abbr !== shotTeamFilter) return false;
+    if (shotPlayerFilter !== "ALL" && String(s.player_id) !== shotPlayerFilter) return false;
+    if (shotPeriodFilter !== "ALL" && String(s.period) !== shotPeriodFilter) return false;
+    return true;
+  });
+  const filteredFgm = filteredShots.filter((s) => s.shot_made).length;
 
   return (
     <div className="space-y-4">
@@ -651,16 +678,23 @@ export default function GameDetailPage({
                 </div>
               ) : (
                 <>
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-                      Shots ({filteredShots.length})
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-bold uppercase tracking-wider text-[var(--text-secondary)] num">
+                      {filteredFgm}/{filteredShots.length} FG (
+                      {filteredShots.length > 0
+                        ? fmtPct(filteredFgm / filteredShots.length)
+                        : "0.0%"}
+                      )
                     </span>
-                    <div className="flex items-center gap-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {["ALL", game.away_abbr, game.home_abbr].map((tm) => (
                         <button
                           key={tm}
                           type="button"
-                          onClick={() => setShotTeamFilter(tm)}
+                          onClick={() => {
+                            setShotTeamFilter(tm);
+                            setShotPlayerFilter("ALL");
+                          }}
                           className={`px-2 py-0.5 border text-[11px] font-semibold cursor-pointer ${
                             shotTeamFilter === tm
                               ? "border-[var(--text-primary)] bg-[var(--text-primary)] text-[var(--bg-canvas)]"
@@ -670,10 +704,52 @@ export default function GameDetailPage({
                           {tm === "ALL" ? "Both" : tm}
                         </button>
                       ))}
+
+                      <select
+                        aria-label="Filter game shots by player"
+                        value={shotPlayerFilter}
+                        onChange={(e) => setShotPlayerFilter(e.target.value)}
+                        className="border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[11px]"
+                      >
+                        <option value="ALL">All Players</option>
+                        {shotPlayers.map((p) => (
+                          <option key={p.id} value={String(p.id)}>
+                            {p.name} ({p.team} · {p.fgm}/{p.fga})
+                          </option>
+                        ))}
+                      </select>
+
+                      <select
+                        aria-label="Filter game shots by quarter"
+                        value={shotPeriodFilter}
+                        onChange={(e) => setShotPeriodFilter(e.target.value)}
+                        className="border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[11px]"
+                      >
+                        <option value="ALL">All Q</option>
+                        <option value="1">Q1</option>
+                        <option value="2">Q2</option>
+                        <option value="3">Q3</option>
+                        <option value="4">Q4</option>
+                      </select>
+
+                      {(["scatter", "heatmap"] as const).map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => setShotMode(m)}
+                          className={`px-2 py-0.5 border text-[11px] font-semibold cursor-pointer ${
+                            shotMode === m
+                              ? "border-[var(--text-primary)] bg-[var(--text-primary)] text-[var(--bg-canvas)]"
+                              : "border-[var(--border-subtle)] text-[var(--text-secondary)]"
+                          }`}
+                        >
+                          {m === "scatter" ? "Make / Miss" : "Heatmap"}
+                        </button>
+                      ))}
                     </div>
                   </div>
                   <div className="max-w-xl mx-auto">
-                    <ShotChartSVG shots={filteredShots} zones={shots.zones} mode="scatter" />
+                    <ShotChartSVG shots={filteredShots} zones={shots.zones} mode={shotMode} />
                   </div>
                 </>
               )}

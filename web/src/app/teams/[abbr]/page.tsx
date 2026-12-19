@@ -87,6 +87,8 @@ export default function TeamHubPage({
   const [rosterSort, setRosterSort] = useState<RosterSortKey>("ppg");
   const [rosterDesc, setRosterDesc] = useState(true);
   const [shotMode, setShotMode] = useState<"heatmap" | "scatter">("heatmap");
+  const [shotPlayerId, setShotPlayerId] = useState<string>("");
+  const [shotPeriod, setShotPeriod] = useState<string>("");
   const [lineupSort, setLineupSort] = useState<LineupSortKey>("possessions");
   const [loading, setLoading] = useState(() => !initialCached);
   const [error, setError] = useState<string | null>(null);
@@ -138,10 +140,21 @@ export default function TeamHubPage({
   }, [abbr, upperAbbr, season]);
 
   useEffect(() => {
+    setShotPlayerId("");
+    setShotPeriod("");
+  }, [upperAbbr, season]);
+
+  useEffect(() => {
     if (tab !== "shots") return;
     let cancelled = false;
     api
-      .getShots({ season, team: upperAbbr, limit: 2500 })
+      .getShots({
+        season,
+        team: upperAbbr,
+        player_id: shotPlayerId ? Number(shotPlayerId) : undefined,
+        period: shotPeriod ? Number(shotPeriod) : undefined,
+        limit: 2500,
+      })
       .then((res) => {
         if (!cancelled) setShots(res);
       })
@@ -149,7 +162,7 @@ export default function TeamHubPage({
     return () => {
       cancelled = true;
     };
-  }, [tab, upperAbbr, season]);
+  }, [tab, upperAbbr, season, shotPlayerId, shotPeriod]);
 
   const leagueRanks = useMemo(() => {
     if (!standings || !data) return null;
@@ -905,7 +918,32 @@ export default function TeamHubPage({
                   "Team Shot Chart"
                 )}
               </div>
-              <div className="flex items-center gap-1 text-[11px]">
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <select
+                  aria-label="Filter team shot chart by player"
+                  value={shotPlayerId}
+                  onChange={(e) => setShotPlayerId(e.target.value)}
+                  className="border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[11px]"
+                >
+                  <option value="">All Players ({s.abbr})</option>
+                  {data.roster.map((p) => (
+                    <option key={p.player_id} value={String(p.player_id)}>
+                      {p.full_name} ({p.ppg.toFixed(1)} PPG)
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Filter team shot chart by quarter"
+                  value={shotPeriod}
+                  onChange={(e) => setShotPeriod(e.target.value)}
+                  className="border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[11px]"
+                >
+                  <option value="">All Q</option>
+                  <option value="1">Q1</option>
+                  <option value="2">Q2</option>
+                  <option value="3">Q3</option>
+                  <option value="4">Q4</option>
+                </select>
                 {(["heatmap", "scatter"] as const).map((m) => (
                   <button
                     key={m}

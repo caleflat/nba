@@ -16,6 +16,7 @@ from typing import Any
 
 import httpx
 
+from nba_core.pipeline.cdn_ingest import _classify_shot_zone
 from nba_core.pipeline.ingest import NBA_HEADERS
 from nba_core.pipeline.pbp_stints import (
     in_game_home_win_prob,
@@ -571,6 +572,15 @@ def _fetch_espn_boxscore(
         return max(2880.0, 2880.0 + (p_num - 5) * 300.0 + (300.0 - rem))
 
     live_pbp: list[dict[str, Any]] = []
+    live_shots: list[dict[str, Any]] = []
+    espn_ath_name_by_id: dict[str, str] = {}
+    for p_entry in bs.get("players") or []:
+        for st_blk in p_entry.get("statistics") or []:
+            for ath in st_blk.get("athletes") or []:
+                ao = ath.get("athlete") or {}
+                if ao.get("id") and ao.get("displayName"):
+                    espn_ath_name_by_id[str(ao["id"])] = str(ao["displayName"])
+
     last_wp = 0.5
     p_pts: dict[str, int] = {}
     p_ast: dict[str, int] = {}
@@ -658,6 +668,47 @@ def _fetch_espn_boxscore(
             }
         )
 
+        # Extract live shot coordinates (excluding free throws) for real-time GameCast shot charts
+        if pl.get("shootingPlay") and "free throw" not in text_lower:
+            coord = pl.get("coordinate") or {}
+            rx, ry = coord.get("x"), coord.get("y")
+            if rx is not None and ry is not None:
+                try:
+                    fx, fy = float(rx), float(ry)
+                    if 0.0 <= fx <= 50.0 and -5.0 <= fy <= 47.0:
+                        loc_x = round((fx - 25.0) * 10.0, 1)
+                        loc_y = round(fy * 10.0, 1)
+                        raw_p_name = (
+                            espn_ath_name_by_id.get(p0)
+                            or text.split(" makes ")[0].split(" misses ")[0].strip()
+                        )
+                        nba_pid = (player_id_by_norm_name or {}).get(_norm_name(raw_p_name)) or _safe_int(p0)
+                        t_abbr = espn_tid_to_abbr.get(t_id_str, "")
+                        if raw_p_name and nba_pid and t_abbr:
+                            is_three = score_val == 3 or "three point" in text_lower or "3-pt" in text_lower
+                            zone_basic, zone_area, _zone_range, dist = _classify_shot_zone(
+                                loc_x, loc_y, is_three
+                            )
+                            live_shots.append(
+                                {
+                                    "shot_id": f"{game_id}_{pl.get('sequenceNumber') or pl.get('id') or idx}",
+                                    "player_id": nba_pid,
+                                    "player_name": raw_p_name,
+                                    "team_abbr": t_abbr,
+                                    "period": p_num,
+                                    "shot_zone_basic": zone_basic,
+                                    "shot_zone_area": zone_area,
+                                    "shot_distance": round(dist, 1),
+                                    "loc_x": loc_x,
+                                    "loc_y": loc_y,
+                                    "shot_made": bool(pl.get("scoringPlay")),
+                                    "shot_value": 3 if is_three else 2,
+                                    "action_type": type_text,
+                                }
+                            )
+                except (TypeError, ValueError):
+                    pass
+
     return {
         "game_id": game_id,
         "status": status,
@@ -685,6 +736,7 @@ def _fetch_espn_boxscore(
             "players": players_by_abbr.get(h_ab, []),
         },
         "live_pbp": live_pbp,
+        "live_shots": live_shots,
     }
 
 

@@ -352,7 +352,8 @@ export function ShotChartSVG({ shots, mode }: ShotChartSVGProps) {
           )
         ) : hoveredShot ? (
           <div className="num font-semibold text-[var(--text-primary)]">
-            {hoveredShot.shot_zone_basic} · {hoveredShot.shot_distance} ft ·{" "}
+            {hoveredShot.player_name} ({hoveredShot.team_abbr}) · {hoveredShot.shot_zone_basic} ·{" "}
+            {hoveredShot.shot_distance} ft ·{" "}
             <span
               className={
                 hoveredShot.shot_made

@@ -14,6 +14,7 @@ function ShotChartContent() {
 
   const [team, setTeam] = useState(searchParams.get("team") || "");
   const [playerId, setPlayerId] = useState<string>(searchParams.get("player_id") || "");
+  const [playerQuery, setPlayerQuery] = useState("");
   const [period, setPeriod] = useState<string>("");
   const [mode, setMode] = useState<"heatmap" | "scatter">("heatmap");
 
@@ -33,10 +34,18 @@ function ShotChartContent() {
 
   useEffect(() => {
     api
-      .getPlayers({ season, team: team || undefined, limit: 300 })
+      .getPlayers({ season, team: team || undefined, min_gp: 1, limit: 500 })
       .then((res) => setRoster(res.players))
       .catch(() => setRoster([]));
   }, [season, team]);
+
+  const filteredRoster = playerQuery.trim()
+    ? roster.filter(
+        (p) =>
+          p.full_name.toLowerCase().includes(playerQuery.trim().toLowerCase()) ||
+          p.team_abbr.toLowerCase().includes(playerQuery.trim().toLowerCase())
+      )
+    : roster;
 
   useEffect(() => {
     let cancelled = false;
@@ -118,14 +127,34 @@ function ShotChartContent() {
             ))}
           </select>
 
+          <input
+            type="text"
+            aria-label="Search player for shot chart"
+            value={playerQuery}
+            onChange={(e) => {
+              const q = e.target.value;
+              setPlayerQuery(q);
+              if (q.trim()) {
+                const match = roster.find((p) =>
+                  p.full_name.toLowerCase().includes(q.trim().toLowerCase())
+                );
+                if (match && roster.filter((p) => p.full_name.toLowerCase().includes(q.trim().toLowerCase())).length === 1) {
+                  setPlayerId(String(match.player_id));
+                }
+              }
+            }}
+            placeholder="Find player..."
+            className="border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-xs w-36 focus:outline-none focus:border-[var(--accent)]"
+          />
+
           <select
             aria-label="Filter shot chart by player"
             value={playerId}
             onChange={(e) => setPlayerId(e.target.value)}
             className="border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-xs min-w-[180px]"
           >
-            <option value="">All Players</option>
-            {roster.map((p) => (
+            <option value="">All Players ({filteredRoster.length})</option>
+            {filteredRoster.map((p) => (
               <option key={p.player_id} value={String(p.player_id)}>
                 {p.full_name} ({p.team_abbr})
               </option>
