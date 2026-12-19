@@ -453,3 +453,25 @@ export interface SearchResponse {
   players: SearchPlayerResult[];
   teams: SearchTeamResult[];
 }
+
+export interface InjuryEntry {
+  injury_id: string;
+  player_id: number | null;
+  full_name: string;
+  position: string;
+  team_abbr: string;
+  team_name: string;
+  team_color: string;
+  status: string;
+  injury: string;
+  return_date: string | null;
+  comment: string | null;
+  updated_at: string | null;
+}
+
+export interface InjuriesResponse {
+  total_count: number;
+  out_count: number;
+  dtd_count: number;
+  injuries: InjuryEntry[];
+}

@@ -16,6 +16,7 @@ const NAV_ITEMS = [
   { href: "/stats", label: "Stats" },
   { href: "/shots", label: "Shots" },
   { href: "/lineups", label: "Lineups" },
+  { href: "/injuries", label: "Injuries" },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {

@@ -10,6 +10,8 @@ import { ShotChartSVG } from "@/components/ShotChartSVG";
 import { TeamLogo } from "@/components/TeamLogo";
 import { api, fmtPct, fmtSigned, formatGameDate } from "@/lib/api";
 import type {
+  InjuriesResponse,
+  InjuryEntry,
   Lineup,
   PlayerStat,
   ShotChartResponse,
@@ -74,6 +76,9 @@ export default function TeamHubPage({
   const [standings, setStandings] = useState<StandingsResponse | null>(() =>
     api.peekStandings({ season })
   );
+  const [teamInjuries, setTeamInjuries] = useState<InjuryEntry[]>(() =>
+    api.peekInjuries({ team: upperAbbr })?.injuries ?? []
+  );
   const [shots, setShots] = useState<ShotChartResponse | null>(() =>
     api.peekShots({ season, team: upperAbbr, limit: 2500 })
   );
@@ -120,10 +125,17 @@ export default function TeamHubPage({
         .catch(() => {});
     }
 
+    api
+      .getInjuries({ team: upperAbbr })
+      .then((res: InjuriesResponse) => {
+        if (!cancelled) setTeamInjuries(res.injuries);
+      })
+      .catch(() => {});
+
     return () => {
       cancelled = true;
     };
-  }, [abbr, season]);
+  }, [abbr, upperAbbr, season]);
 
   useEffect(() => {
     if (tab !== "shots") return;
@@ -184,6 +196,14 @@ export default function TeamHubPage({
       { label: "Blocks", player: blkL, val: `${blkL.bpg.toFixed(1)}`, unit: "BPG", sub: `${blkL.mpg.toFixed(1)} MPG` },
     ];
   }, [data]);
+
+  const injuryByPlayerId = useMemo(() => {
+    const map = new Map<number, InjuryEntry>();
+    for (const inj of teamInjuries) {
+      if (inj.player_id) map.set(inj.player_id, inj);
+    }
+    return map;
+  }, [teamInjuries]);
 
   const sortedRoster = useMemo(() => {
     if (!data) return [];
@@ -573,18 +593,37 @@ export default function TeamHubPage({
                     className="even:bg-[var(--bg-zebra)] hover:bg-[var(--bg-subtle)]/70"
                   >
                     <td className="px-2.5 py-1 whitespace-nowrap">
-                      <Link
-                        href={`/players/${p.player_id}`}
-                        className="inline-flex items-center gap-2 font-semibold text-[var(--accent)] hover:underline"
-                      >
-                        <PlayerAvatar
-                          playerId={p.player_id}
-                          name={p.full_name}
-                          teamColor={s.primary_color}
-                          size={20}
-                        />
-                        <span>{p.full_name}</span>
-                      </Link>
+                      <div className="inline-flex items-center gap-2">
+                        <Link
+                          href={`/players/${p.player_id}`}
+                          className="inline-flex items-center gap-2 font-semibold text-[var(--accent)] hover:underline"
+                        >
+                          <PlayerAvatar
+                            playerId={p.player_id}
+                            name={p.full_name}
+                            teamColor={s.primary_color}
+                            size={20}
+                          />
+                          <span>{p.full_name}</span>
+                        </Link>
+                        {season === (meta?.current_season ?? "2026-27") &&
+                          injuryByPlayerId.has(p.player_id) && (() => {
+                            const inj = injuryByPlayerId.get(p.player_id)!;
+                            const isOut = inj.status.toLowerCase() === "out";
+                            return (
+                              <span
+                                title={`${inj.status}: ${inj.injury}${inj.comment ? ` — ${inj.comment}` : ""}`}
+                                className={`text-[9.5px] font-bold uppercase px-1 border ${
+                                  isOut
+                                    ? "border-rose-500/40 text-rose-700 dark:text-rose-400"
+                                    : "border-amber-500/40 text-amber-700 dark:text-amber-400"
+                                }`}
+                              >
+                                {isOut ? "OUT" : "DTD"}
+                              </span>
+                            );
+                          })()}
+                      </div>
                     </td>
                     <td className="px-1.5 py-1 text-[var(--text-secondary)]">{p.position}</td>
                     <td className="px-1.5 py-1 text-right text-[var(--text-muted)]">
@@ -636,8 +675,60 @@ export default function TeamHubPage({
             </table>
           </div>
 
-          {/* Right Sidebar: Recent 5 + Upcoming 5 */}
+          {/* Right Sidebar: Team Injury Report + Recent 5 + Upcoming 5 */}
           <div className="xl:col-span-3 space-y-4">
+            {season === (meta?.current_season ?? "2026-27") && teamInjuries.length > 0 && (
+              <div className="border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+                <div className="px-2.5 py-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] flex items-center justify-between">
+                  <h2 className="text-[11px] font-bold uppercase tracking-wider">
+                    Injury Report ({teamInjuries.length})
+                  </h2>
+                  <Link
+                    href="/injuries"
+                    className="text-[10px] font-semibold text-[var(--accent)] hover:underline"
+                  >
+                    League →
+                  </Link>
+                </div>
+                <div className="divide-y divide-[var(--border-subtle)]/60 text-[11.5px]">
+                  {teamInjuries.map((inj) => {
+                    const isOut = inj.status.toLowerCase() === "out";
+                    return (
+                      <div key={inj.injury_id} className="px-2.5 py-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          {inj.player_id ? (
+                            <Link
+                              href={`/players/${inj.player_id}`}
+                              className="font-semibold text-[var(--accent)] hover:underline truncate"
+                            >
+                              {inj.full_name}
+                            </Link>
+                          ) : (
+                            <span className="font-semibold truncate">{inj.full_name}</span>
+                          )}
+                          <span
+                            className={`text-[10px] font-bold uppercase shrink-0 ${
+                              isOut
+                                ? "text-rose-700 dark:text-rose-400"
+                                : "text-amber-700 dark:text-amber-400"
+                            }`}
+                          >
+                            {isOut ? "OUT" : "DTD"}
+                          </span>
+                        </div>
+                        <div className="text-[10.5px] text-[var(--text-muted)] mt-0.5 flex items-center justify-between gap-2">
+                          <span className="truncate">{inj.injury}</span>
+                          {inj.return_date && (
+                            <span className="num shrink-0">Ret {inj.return_date.slice(5)}</span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {[
               { title: "Last 5 Games", rows: data.recent_games.slice(0, 5) },
               { title: "Next 5 Games", rows: data.upcoming_games.slice(0, 5) },

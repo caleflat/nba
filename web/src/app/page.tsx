@@ -5,7 +5,12 @@ import Link from "next/link";
 import { useAppContext } from "@/components/AppProvider";
 import { TeamLogo } from "@/components/TeamLogo";
 import { api, fmtSigned, fmtWinPct } from "@/lib/api";
-import type { LeadersResponse, StandingsResponse, StandingRow } from "@/lib/types";
+import type {
+  InjuriesResponse,
+  LeadersResponse,
+  StandingsResponse,
+  StandingRow,
+} from "@/lib/types";
 
 export default function HomeHubPage() {
   const { season, scoreboard, scoreFlash } = useAppContext();
@@ -15,6 +20,7 @@ export default function HomeHubPage() {
   const [leaders, setLeaders] = useState<LeadersResponse | null>(() =>
     api.peekLeaders({ season })
   );
+  const [injuries, setInjuries] = useState<InjuriesResponse | null>(() => api.peekInjuries());
   const [standingsConf, setStandingsConf] = useState<"East" | "West">("East");
   const [loading, setLoading] = useState(
     () => !(api.peekStandings({ season }) && api.peekLeaders({ season }))
@@ -39,6 +45,14 @@ export default function HomeHubPage() {
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
+
+    api
+      .getInjuries()
+      .then((inj) => {
+        if (!cancelled) setInjuries(inj);
+      })
+      .catch(() => {});
+
     return () => {
       cancelled = true;
     };
@@ -47,6 +61,9 @@ export default function HomeHubPage() {
   const featuredGames = scoreboard?.games?.slice(0, 8) ?? [];
   const confRows: StandingRow[] =
     standingsConf === "East" ? standings?.east ?? [] : standings?.west ?? [];
+  const latestInjuries = [...(injuries?.injuries ?? [])]
+    .sort((a, b) => String(b.updated_at ?? "").localeCompare(String(a.updated_at ?? "")))
+    .slice(0, 6);
 
   return (
     <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
@@ -239,8 +256,9 @@ export default function HomeHubPage() {
         </section>
       </div>
 
-      {/* Right 4 columns: Dense Conference Standings */}
-      <aside className="xl:col-span-4 border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+      {/* Right 4 columns: Dense Conference Standings + Injury Report */}
+      <aside className="xl:col-span-4 space-y-4">
+        <div className="border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
         <div className="px-3 py-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] flex items-center justify-between">
           <h2 className="text-[11px] font-bold uppercase tracking-wider">
             {season} Standings
@@ -326,6 +344,61 @@ export default function HomeHubPage() {
             Expanded →
           </Link>
         </div>
+        </div>
+
+        {/* Latest Injury Updates */}
+        {latestInjuries.length > 0 && (
+          <div className="border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+            <div className="px-3 py-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] flex items-center justify-between">
+              <h2 className="text-[11px] font-bold uppercase tracking-wider">Injury Report</h2>
+              <Link
+                href="/injuries"
+                className="text-[11px] font-semibold text-[var(--accent)] hover:underline"
+              >
+                All ({injuries?.total_count}) →
+              </Link>
+            </div>
+            <div className="divide-y divide-[var(--border-subtle)]/60 text-[11.5px]">
+              {latestInjuries.map((inj) => {
+                const isOut = inj.status.toLowerCase() === "out";
+                return (
+                  <div
+                    key={inj.injury_id}
+                    className="px-3 py-1.5 flex items-start justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <TeamLogo abbr={inj.team_abbr} color={inj.team_color} size={14} />
+                        {inj.player_id ? (
+                          <Link
+                            href={`/players/${inj.player_id}`}
+                            className="font-semibold text-[var(--accent)] hover:underline truncate"
+                          >
+                            {inj.full_name}
+                          </Link>
+                        ) : (
+                          <span className="font-semibold truncate">{inj.full_name}</span>
+                        )}
+                      </div>
+                      <div className="text-[10.5px] text-[var(--text-muted)] truncate mt-0.5">
+                        {inj.injury}
+                      </div>
+                    </div>
+                    <span
+                      className={`text-[10px] font-bold uppercase shrink-0 ${
+                        isOut
+                          ? "text-rose-700 dark:text-rose-400"
+                          : "text-amber-700 dark:text-amber-400"
+                      }`}
+                    >
+                      {isOut ? "OUT" : "DTD"}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </aside>
     </div>
   );

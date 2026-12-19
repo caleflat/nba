@@ -18,6 +18,7 @@ from nba_core.api.live_nba import (
     _fetch_espn_scoreboard,
     _norm_name,
     fetch_game_boxscore,
+    fetch_live_injuries,
     fetch_live_scoreboard,
 )
 from nba_core.api.mock_live import get_mock_engine, mock_live_enabled
@@ -27,6 +28,8 @@ from nba_core.api.schemas import (
     GameDetailResponse,
     GamePredictionOut,
     GamesResponse,
+    InjuriesResponse,
+    InjuryEntryOut,
     LeaderCategoryOut,
     LeaderEntryOut,
     LeadersResponse,
@@ -1817,6 +1820,57 @@ def create_app(db_path: Path | None = None) -> FastAPI:
             )
         finally:
             conn.close()
+
+    @app.get("/api/injuries", response_model=InjuriesResponse)
+    def get_injuries(
+        team: str | None = Query(default=None),
+        status: str | None = Query(default=None),
+    ) -> InjuriesResponse:
+        conn = _conn()
+        try:
+            player_name_map = {
+                _norm_name(str(r[1])): int(r[0])
+                for r in conn.execute("SELECT player_id, full_name FROM dim_players").fetchall()
+            }
+            team_meta_map = {
+                str(r[0]): (str(r[1]), str(r[2]))
+                for r in conn.execute("SELECT abbr, name, primary_color FROM dim_teams").fetchall()
+            }
+        finally:
+            conn.close()
+
+        items = fetch_live_injuries(
+            player_id_by_norm_name=player_name_map,
+            team_meta_by_abbr=team_meta_map,
+        )
+        if team:
+            t_up = team.upper()
+            items = [i for i in items if i["team_abbr"] == t_up]
+
+        out_count = sum(1 for i in items if i["status"].lower() == "out")
+        dtd_count = sum(1 for i in items if "day" in i["status"].lower())
+
+        if status and status.lower() != "all":
+            st_l = status.lower()
+            if st_l == "dtd":
+                items = [i for i in items if "day" in i["status"].lower()]
+            else:
+                items = [i for i in items if i["status"].lower() == st_l]
+
+        items.sort(
+            key=lambda x: (
+                x["team_name"],
+                0 if x["status"].lower() == "out" else 1,
+                x["full_name"],
+            )
+        )
+
+        return InjuriesResponse(
+            total_count=len(items),
+            out_count=out_count,
+            dtd_count=dtd_count,
+            injuries=[InjuryEntryOut(**i) for i in items],
+        )
 
     # Local dev-only WebSocket simulator route (never registered when NBA_MOCK_LIVE is unset)
     if mock_live_enabled():

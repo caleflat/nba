@@ -1,6 +1,7 @@
 import type {
   GameDetailResponse,
   GamesResponse,
+  InjuriesResponse,
   LeadersResponse,
   LineupsResponse,
   MetaResponse,
@@ -225,11 +226,19 @@ export const api = {
   search: (q: string, season: string) =>
     fetchJson<SearchResponse>("/api/search", { q, season }),
 
+  getInjuries: (params?: { team?: string; status?: string }) =>
+    fetchJson<InjuriesResponse>("/api/injuries", params, { ttlMs: 180_000 }),
+  peekInjuries: (params?: { team?: string; status?: string }) =>
+    peekCache<InjuriesResponse>("/api/injuries", params),
+
   /** Fire-and-forget warm-up for instant tab switches */
   prefetchRouteData: (href: string, season: string, currentSeason = "2026-27") => {
     if (href === "/") {
       void api.getStandings({ season }).catch(() => {});
       void api.getLeaders({ season }).catch(() => {});
+      void api.getInjuries().catch(() => {});
+    } else if (href === "/injuries") {
+      void api.getInjuries().catch(() => {});
     } else if (href === "/standings") {
       void api.getStandings({ season }).catch(() => {});
     } else if (href === "/stats") {

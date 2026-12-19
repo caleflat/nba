@@ -30,6 +30,7 @@ CDN_BOX_URL = "https://cdn.nba.com/static/json/liveData/boxscore/boxscore_{game_
 CDN_PBP_URL = "https://cdn.nba.com/static/json/liveData/playbyplay/playbyplay_{game_id}.json"
 ESPN_SCOREBOARD_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard"
 ESPN_SUMMARY_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary"
+ESPN_INJURIES_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/injuries"
 
 ESPN_TO_NBA_ABBR = {
     "GS": "GSW",
@@ -910,3 +911,85 @@ def fetch_game_boxscore(
     ttl = 86400.0 if payload["status"] == "final" else 20.0
     _cache_set(cache_key, payload, ttl_seconds=ttl)
     return payload
+
+
+def fetch_live_injuries(
+    *,
+    player_id_by_norm_name: dict[str, int] | None = None,
+    team_meta_by_abbr: dict[str, tuple[str, str]] | None = None,
+    timeout: float = 6.0,
+) -> list[dict[str, Any]]:
+    """Fetch and cache the league-wide NBA injury report from ESPN (5-minute TTL)."""
+    if not _live_fetch_enabled():
+        return []
+
+    cache_key = "live:injuries:raw"
+    raw_items = _cache_get(cache_key)
+    if raw_items is None:
+        try:
+            with httpx.Client(timeout=timeout, follow_redirects=True) as client:
+                resp = client.get(ESPN_INJURIES_URL)
+                if resp.status_code != 200:
+                    return []
+                raw_json = resp.json()
+        except Exception as exc:
+            logger.debug("ESPN injuries fetch failed: %s", exc)
+            return []
+
+        raw_items = []
+        for team_block in raw_json.get("injuries") or []:
+            t_display = str(team_block.get("displayName") or "").strip()
+            for inj in team_block.get("injuries") or []:
+                ath = inj.get("athlete") or {}
+                full_name = str(ath.get("displayName") or "").strip()
+                if not full_name:
+                    continue
+                t_obj = ath.get("team") or {}
+                abbr = _norm_abbr(t_obj.get("abbreviation", ""))
+                pos = str((ath.get("position") or {}).get("abbreviation") or "")
+                status = str(inj.get("status") or "Out").strip()
+                details = inj.get("details") or {}
+                parts = [
+                    str(details.get("side") or "").strip(),
+                    str(details.get("type") or "").strip(),
+                    str(details.get("detail") or "").strip(),
+                ]
+                seen_parts: list[str] = []
+                for p in parts:
+                    if p and p.lower() != "not specified" and p.lower() not in [s.lower() for s in seen_parts]:
+                        seen_parts.append(p)
+                injury_desc = " ".join(seen_parts) or "Undisclosed"
+                return_date = str(details.get("returnDate") or "").strip() or None
+                comment = " ".join(str(inj.get("shortComment") or "").split()) or None
+                updated_at = str(inj.get("date") or "").strip() or None
+
+                raw_items.append(
+                    {
+                        "injury_id": str(inj.get("id") or f"{abbr}_{full_name}"),
+                        "full_name": full_name,
+                        "position": pos,
+                        "team_abbr": abbr,
+                        "team_name": t_display or abbr,
+                        "status": status,
+                        "injury": injury_desc,
+                        "return_date": return_date,
+                        "comment": comment,
+                        "updated_at": updated_at,
+                    }
+                )
+        _cache_set(cache_key, raw_items, ttl_seconds=300.0)
+
+    enriched: list[dict[str, Any]] = []
+    for item in raw_items:
+        abbr = item["team_abbr"]
+        t_name, t_color = (team_meta_by_abbr or {}).get(abbr, (item["team_name"], "#64748b"))
+        pid = (player_id_by_norm_name or {}).get(_norm_name(item["full_name"]))
+        enriched.append(
+            {
+                **item,
+                "player_id": pid,
+                "team_name": t_name,
+                "team_color": t_color,
+            }
+        )
+    return enriched

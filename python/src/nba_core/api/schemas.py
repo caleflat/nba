@@ -496,6 +496,28 @@ class SearchResponse(BaseModel):
     teams: list[SearchTeamResult]
 
 
+class InjuryEntryOut(BaseModel):
+    injury_id: str
+    player_id: int | None = None
+    full_name: str
+    position: str
+    team_abbr: str
+    team_name: str
+    team_color: str
+    status: str
+    injury: str
+    return_date: str | None = None
+    comment: str | None = None
+    updated_at: str | None = None
+
+
+class InjuriesResponse(BaseModel):
+    total_count: int
+    out_count: int
+    dtd_count: int
+    injuries: list[InjuryEntryOut]
+
+
 # Resolve forward refs (PlayerProfileResponse -> LineupOut, GameDetailResponse -> ShotChartResponse)
 PlayerProfileResponse.model_rebuild()
 GameDetailResponse.model_rebuild()
