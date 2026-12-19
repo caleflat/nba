@@ -7,6 +7,20 @@ import { TeamLogo } from "@/components/TeamLogo";
 import { api, fmtPct, formatGameDate } from "@/lib/api";
 import type { GamePrediction } from "@/lib/types";
 
+function formatDateHeading(iso: string): string {
+  const label = formatGameDate(iso);
+  const parts = iso.split("-").map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return label;
+  const d = new Date(parts[0], parts[1] - 1, parts[2]);
+  const now = new Date();
+  const todayMid = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const diffDays = Math.round((d.getTime() - todayMid) / 86_400_000);
+  if (diffDays === 0) return `Today · ${label}`;
+  if (diffDays === -1) return `Yesterday · ${label}`;
+  if (diffDays === 1) return `Tomorrow · ${label}`;
+  return label;
+}
+
 export default function GamesPage() {
   const { season, meta, scoreboard, scoreFlash } = useAppContext();
   const defaultStatus: "all" | "final" =
@@ -101,6 +115,10 @@ export default function GamesPage() {
     (acc[g.game_date] ||= []).push(g);
     return acc;
   }, {});
+  const statusRank = (s: string) => (s === "live" ? 0 : s === "scheduled" ? 1 : 2);
+  Object.values(grouped).forEach((dayGames) => {
+    dayGames.sort((a, b) => statusRank(a.status) - statusRank(b.status));
+  });
   const dates = Object.keys(grouped);
 
   return (
@@ -111,9 +129,9 @@ export default function GamesPage() {
           <div className="flex items-center gap-4">
             {(
               [
-                { id: "all", label: "Current" },
-                { id: "final", label: "Finals" },
+                { id: "all", label: "Today & Recent" },
                 { id: "scheduled", label: "Upcoming" },
+                { id: "final", label: "Finals" },
               ] as const
             ).map((tab) => (
               <button
@@ -158,7 +176,7 @@ export default function GamesPage() {
           {dates.map((dt) => (
             <section key={dt} className="space-y-2">
               <h2 className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] num">
-                {formatGameDate(dt)} ({grouped[dt].length})
+                {formatDateHeading(dt)} ({grouped[dt].length})
               </h2>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">

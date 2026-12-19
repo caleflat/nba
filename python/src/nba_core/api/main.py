@@ -5,8 +5,10 @@ from __future__ import annotations
 import asyncio
 from collections import defaultdict
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 import duckdb
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
@@ -1346,16 +1348,25 @@ def create_app(db_path: Path | None = None) -> FastAPI:
             params.extend([team.upper(), team.upper()])
 
         where_sql = " AND ".join(where)
+        today_et = datetime.now(ZoneInfo("America/New_York")).date().isoformat()
+        order_params: list = []
         if status == "scheduled":
-            order_sql = "g.game_date ASC, g.game_id ASC"
+            order_sql = (
+                "CASE WHEN g.game_date >= CAST(? AS DATE) THEN 0 ELSE 1 END ASC, "
+                "g.game_date ASC, g.game_id ASC"
+            )
+            order_params = [today_et]
         elif status == "final":
             order_sql = "g.game_date DESC, g.game_id DESC"
         else:
             order_sql = (
-                "ABS(DATE_DIFF('day', g.game_date, CURRENT_DATE)) ASC, "
-                "CASE WHEN g.status = 'scheduled' THEN 0 ELSE 1 END, "
-                "g.game_date DESC, g.game_id ASC"
+                "CASE WHEN g.game_date <= CAST(? AS DATE) THEN 0 ELSE 1 END ASC, "
+                "CASE WHEN g.game_date <= CAST(? AS DATE) "
+                "THEN -DATE_DIFF('day', DATE '2000-01-01', g.game_date) "
+                "ELSE DATE_DIFF('day', DATE '2000-01-01', g.game_date) END ASC, "
+                "g.game_id ASC"
             )
+            order_params = [today_et, today_et]
 
         conn = _conn()
         try:
@@ -1404,7 +1415,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 ORDER BY {order_sql}
                 LIMIT ?
                 """,
-                [settings.default_model_version, *params, limit],
+                [settings.default_model_version, *params, *order_params, limit],
             ).fetchall()
 
             games_out = [_row_to_game(r) for r in rows]
