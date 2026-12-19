@@ -56,6 +56,7 @@ class ScoreboardGameOut(BaseModel):
     away_color: str
     away_record: str
     away_score: int | None
+    broadcast: str | None = None
     home_leader: ScoreboardLeaderOut | None = None
     away_leader: ScoreboardLeaderOut | None = None
 
@@ -253,6 +254,7 @@ class GamePredictionOut(BaseModel):
     game_date: str
     status: str
     status_text: str | None = None
+    broadcast: str | None = None
     home_team_id: int
     home_abbr: str
     home_name: str

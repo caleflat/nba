@@ -137,6 +137,7 @@ class MockLiveEngine:
             {
                 "game_id": "mock_bos_lal",
                 "game_date": today,
+                "broadcast": "ESPN",
                 "arena": "Crypto.com Arena, Los Angeles (MOCK LIVE)",
                 "period": 4,
                 "secs_rem": 210.0,
@@ -172,6 +173,7 @@ class MockLiveEngine:
             {
                 "game_id": "mock_okc_sas",
                 "game_date": today,
+                "broadcast": "Prime Video",
                 "arena": "Frost Bank Center, San Antonio (MOCK LIVE)",
                 "period": 3,
                 "secs_rem": 380.0,
@@ -205,6 +207,7 @@ class MockLiveEngine:
             {
                 "game_id": "mock_nyk_den",
                 "game_date": today,
+                "broadcast": "NBA TV",
                 "arena": "Ball Arena, Denver (MOCK LIVE)",
                 "period": 2,
                 "secs_rem": 165.0,
@@ -413,6 +416,7 @@ class MockLiveEngine:
                         "status_text": f"Q{g['period']} {clk}",
                         "period": g["period"],
                         "game_clock": clk,
+                        "broadcast": g.get("broadcast"),
                         "home_team_id": g["home_team_id"],
                         "home_abbr": g["home_abbr"],
                         "home_name": g["home_name"],
@@ -461,6 +465,7 @@ class MockLiveEngine:
                         "game_date": g["game_date"],
                         "status": "live",
                         "status_text": f"Q{g['period']} {clk} · MOCK",
+                        "broadcast": g.get("broadcast"),
                         "home_team_id": g["home_team_id"],
                         "home_abbr": g["home_abbr"],
                         "home_name": g["home_name"],

@@ -13,6 +13,7 @@ def test_parse_espn_scoreboard_and_digest_diff() -> None:
                 "id": "401910150",
                 "competitions": [
                     {
+                        "broadcasts": [{"market": "national", "names": ["Prime Video"]}],
                         "status": {
                             "period": 3,
                             "displayClock": "4:12",
@@ -48,6 +49,7 @@ def test_parse_espn_scoreboard_and_digest_diff() -> None:
     assert g["away_abbr"] == "NYK"
     assert g["home_score"] == 82
     assert g["away_score"] == 79
+    assert g["broadcast"] == "Prime Video"
 
     d1 = payload_digest(parsed)
     assert d1 == payload_digest(parsed)

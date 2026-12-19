@@ -701,6 +701,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                         away_color=team_colors.get(g["away_team_id"], "#64748b"),
                         away_record=g["away_record"],
                         away_score=g["away_score"],
+                        broadcast=g.get("broadcast"),
                         home_leader=ScoreboardLeaderOut(**g["home_leader"]) if g["home_leader"] else None,
                         away_leader=ScoreboardLeaderOut(**g["away_leader"]) if g["away_leader"] else None,
                     )
@@ -1434,6 +1435,8 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                         if lg:
                             gm.status = lg["status"]
                             gm.status_text = lg["status_text"]
+                            if lg.get("broadcast"):
+                                gm.broadcast = lg["broadcast"]
                             if lg.get("home_score") is not None:
                                 gm.home_score = lg["home_score"]
                             if lg.get("away_score") is not None:

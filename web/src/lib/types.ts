@@ -44,6 +44,7 @@ export interface ScoreboardGame {
   away_color: string;
   away_record: string;
   away_score: number | null;
+  broadcast?: string | null;
   home_leader: ScoreboardLeader | null;
   away_leader: ScoreboardLeader | null;
 }
@@ -221,6 +222,7 @@ export interface GamePrediction {
   game_date: string;
   status: "final" | "scheduled" | "live" | string;
   status_text?: string | null;
+  broadcast?: string | null;
   home_team_id: number;
   home_abbr: string;
   home_name: string;

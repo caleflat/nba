@@ -88,6 +88,7 @@ export default function GamesPage() {
         ...g,
         status: live.status,
         status_text: live.status_text,
+        broadcast: live.broadcast ?? g.broadcast,
         home_score: live.home_score ?? g.home_score,
         away_score: live.away_score ?? g.away_score,
         home_record: live.home_record || g.home_record,
@@ -166,9 +167,9 @@ export default function GamesPage() {
                     key={g.game_id}
                     className="border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 flex flex-col justify-between gap-2"
                   >
-                    <div className="flex items-center justify-between text-[11px] border-b border-[var(--border-subtle)] pb-1">
+                    <div className="flex items-center justify-between gap-2 text-[11px] border-b border-[var(--border-subtle)] pb-1">
                       <span
-                        className={`font-bold uppercase ${
+                        className={`font-bold uppercase truncate ${
                           g.status === "live"
                             ? "text-red-600 dark:text-red-400"
                             : "text-[var(--text-muted)]"
@@ -176,16 +177,29 @@ export default function GamesPage() {
                       >
                         {g.status_text || (g.status === "final" ? "Final" : "Scheduled")}
                       </span>
-                      <Link
-                        href={`/games/${g.game_id}`}
-                        className="text-[var(--accent)] hover:underline font-semibold"
-                      >
-                        {g.status === "live"
-                          ? "Live Box"
-                          : g.status === "final"
-                            ? "Box Score"
-                            : "Preview"}
-                      </Link>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {g.broadcast && (
+                          <span
+                            className={`text-[10px] ${
+                              g.broadcast === "NBA LP"
+                                ? "text-[var(--text-muted)] font-medium"
+                                : "text-[var(--text-secondary)] font-bold"
+                            }`}
+                          >
+                            {g.broadcast}
+                          </span>
+                        )}
+                        <Link
+                          href={`/games/${g.game_id}`}
+                          className="text-[var(--accent)] hover:underline font-semibold"
+                        >
+                          {g.status === "live"
+                            ? "Live Box"
+                            : g.status === "final"
+                              ? "Box Score"
+                              : "Preview"}
+                        </Link>
+                      </div>
                     </div>
 
                     <div className="space-y-1.5 text-xs">

@@ -54,16 +54,29 @@ export function ScoreboardTicker() {
                 href={`/games/${g.game_id}`}
                 className="min-w-[126px] px-2.5 py-1 hover:bg-white/[0.06] transition-colors flex flex-col justify-between shrink-0"
               >
-                <div
-                  className={`text-[10px] font-semibold uppercase tracking-tight truncate mb-0.5 ${
-                    g.status === "live"
-                      ? "text-red-400"
-                      : g.status === "final"
-                        ? "text-slate-400"
-                        : "text-slate-300"
-                  }`}
-                >
-                  {g.status_text}
+                <div className="flex items-center justify-between gap-1.5 text-[10px] tracking-tight mb-0.5">
+                  <span
+                    className={`font-semibold uppercase truncate ${
+                      g.status === "live"
+                        ? "text-red-400"
+                        : g.status === "final"
+                          ? "text-slate-400"
+                          : "text-slate-300"
+                    }`}
+                  >
+                    {g.status_text}
+                  </span>
+                  {g.broadcast && g.status !== "final" && (
+                    <span
+                      className={`text-[9px] shrink-0 truncate max-w-[60px] ${
+                        g.broadcast === "NBA LP"
+                          ? "text-slate-400 font-normal"
+                          : "text-slate-200 font-bold"
+                      }`}
+                    >
+                      {g.broadcast}
+                    </span>
+                  )}
                 </div>
 
                 <div className="space-y-0.5 text-[11px] leading-tight">

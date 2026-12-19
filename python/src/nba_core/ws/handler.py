@@ -87,6 +87,34 @@ def _safe_int(val: Any) -> int:
         return 0
 
 
+def _extract_espn_broadcast(comp: dict[str, Any]) -> str | None:
+    """Return national broadcast network if present, otherwise NBA LP or first available channel."""
+    direct = str(comp.get("broadcast") or "").strip()
+    if direct:
+        return direct
+    national: list[str] = []
+    other: list[str] = []
+    has_lp = False
+    for b in comp.get("broadcasts") or []:
+        market = str(b.get("market") or "").lower()
+        for raw_name in b.get("names") or []:
+            name = str(raw_name or "").strip()
+            if not name:
+                continue
+            if market == "national":
+                if name not in national:
+                    national.append(name)
+            elif "league pass" in name.lower():
+                has_lp = True
+            elif name not in other:
+                other.append(name)
+    if national:
+        return " / ".join(national[:2])
+    if has_lp:
+        return "NBA LP"
+    return other[0] if other else None
+
+
 def parse_espn_scoreboard(raw: dict[str, Any]) -> dict[str, Any]:
     """Parse ESPN NBA scoreboard JSON into FiveOnFive's ScoreboardResponse shape."""
     day = str((raw.get("day") or {}).get("date") or "")
@@ -127,6 +155,7 @@ def parse_espn_scoreboard(raw: dict[str, Any]) -> dict[str, Any]:
                 "status_text": status_text,
                 "period": period,
                 "game_clock": clock,
+                "broadcast": _extract_espn_broadcast(comp),
                 "home_team_id": 0,
                 "home_abbr": h_abbr,
                 "home_name": h_name,

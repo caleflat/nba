@@ -83,14 +83,27 @@ export default function HomeHubPage() {
                     href={`/games/${g.game_id}`}
                     className="border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] px-2.5 py-2 flex flex-col justify-between gap-1.5"
                   >
-                    <div
-                      className={`text-[10px] font-bold uppercase ${
-                        g.status === "live"
-                          ? "text-red-600 dark:text-red-400"
-                          : "text-[var(--text-muted)]"
-                      }`}
-                    >
-                      {g.status_text}
+                    <div className="flex items-center justify-between gap-2 text-[10px]">
+                      <span
+                        className={`font-bold uppercase truncate ${
+                          g.status === "live"
+                            ? "text-red-600 dark:text-red-400"
+                            : "text-[var(--text-muted)]"
+                        }`}
+                      >
+                        {g.status_text}
+                      </span>
+                      {g.broadcast && (
+                        <span
+                          className={`shrink-0 truncate max-w-[96px] ${
+                            g.broadcast === "NBA LP"
+                              ? "text-[var(--text-muted)] font-medium"
+                              : "text-[var(--text-secondary)] font-bold"
+                          }`}
+                        >
+                          {g.broadcast}
+                        </span>
+                      )}
                     </div>
 
                     <div className="space-y-1 text-xs">
