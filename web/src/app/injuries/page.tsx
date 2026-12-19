@@ -53,18 +53,23 @@ export default function InjuriesPage() {
   }, []);
 
   const filtered = useMemo(() => {
+    const fold = (s: string) =>
+      s
+        .normalize("NFKD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase();
     const list = data?.injuries ?? [];
-    const q = search.trim().toLowerCase();
+    const q = fold(search.trim());
     return list.filter((item) => {
       if (teamFilter && item.team_abbr !== teamFilter) return false;
       if (statusFilter === "out" && item.status.toLowerCase() !== "out") return false;
       if (statusFilter === "dtd" && !item.status.toLowerCase().includes("day")) return false;
       if (
         q &&
-        !item.full_name.toLowerCase().includes(q) &&
-        !item.team_name.toLowerCase().includes(q) &&
+        !fold(item.full_name).includes(q) &&
+        !fold(item.team_name).includes(q) &&
         !item.team_abbr.toLowerCase().includes(q) &&
-        !item.injury.toLowerCase().includes(q)
+        !fold(item.injury).includes(q)
       ) {
         return false;
       }

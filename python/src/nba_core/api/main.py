@@ -16,6 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from nba_core.api.live_nba import (
     _fetch_espn_scoreboard,
+    _fold_accents,
     _norm_name,
     fetch_game_boxscore,
     fetch_live_injuries,
@@ -1031,8 +1032,8 @@ def create_app(db_path: Path | None = None) -> FastAPI:
             where.append("COALESCE(s.position, p.position, '') LIKE ?")
             params.append(f"%{position.upper()}%")
         if search:
-            where.append("LOWER(p.full_name) LIKE ?")
-            params.append(f"%{search.strip().lower()}%")
+            where.append("LOWER(strip_accents(p.full_name)) LIKE ?")
+            params.append(f"%{_fold_accents(search.strip())}%")
 
         where_sql = " AND ".join(where)
         conn = _conn()
@@ -1615,7 +1616,9 @@ def create_app(db_path: Path | None = None) -> FastAPI:
             # Live / cached box score (NBA CDN primary, ESPN fallback for AWS Lambda)
             player_name_map = {
                 _norm_name(str(r[1])): int(r[0])
-                for r in conn.execute("SELECT player_id, full_name FROM dim_players").fetchall()
+                for r in conn.execute(
+                    "SELECT player_id, full_name FROM dim_players ORDER BY player_id DESC"
+                ).fetchall()
             }
             box_raw = fetch_game_boxscore(
                 game_id,
@@ -1855,7 +1858,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
         q: str = Query(default="", min_length=1, max_length=60),
         season: str = Query(default=settings.current_season),
     ) -> SearchResponse:
-        needle = f"%{q.strip().lower()}%"
+        needle = f"%{_fold_accents(q.strip())}%"
         conn = _conn()
         try:
             team_rows = conn.execute(
@@ -1878,7 +1881,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 FROM fact_player_season_stats s
                 JOIN dim_players p ON p.player_id = s.player_id
                 JOIN dim_teams t ON t.team_id = s.team_id
-                WHERE s.season = ? AND LOWER(p.full_name) LIKE ?
+                WHERE s.season = ? AND LOWER(strip_accents(p.full_name)) LIKE ?
                 ORDER BY ppg DESC, s.minutes DESC
                 LIMIT 8
                 """,
@@ -1921,7 +1924,9 @@ def create_app(db_path: Path | None = None) -> FastAPI:
         try:
             player_name_map = {
                 _norm_name(str(r[1])): int(r[0])
-                for r in conn.execute("SELECT player_id, full_name FROM dim_players").fetchall()
+                for r in conn.execute(
+                    "SELECT player_id, full_name FROM dim_players ORDER BY player_id DESC"
+                ).fetchall()
             }
             team_meta_map = {
                 str(r[0]): (str(r[1]), str(r[2]))

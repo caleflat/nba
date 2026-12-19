@@ -39,10 +39,16 @@ function ShotChartContent() {
       .catch(() => setRoster([]));
   }, [season, team]);
 
+  const fold = (s: string) =>
+    s
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase();
+
   const filteredRoster = playerQuery.trim()
     ? roster.filter(
         (p) =>
-          p.full_name.toLowerCase().includes(playerQuery.trim().toLowerCase()) ||
+          fold(p.full_name).includes(fold(playerQuery.trim())) ||
           p.team_abbr.toLowerCase().includes(playerQuery.trim().toLowerCase())
       )
     : roster;
@@ -135,11 +141,10 @@ function ShotChartContent() {
               const q = e.target.value;
               setPlayerQuery(q);
               if (q.trim()) {
-                const match = roster.find((p) =>
-                  p.full_name.toLowerCase().includes(q.trim().toLowerCase())
-                );
-                if (match && roster.filter((p) => p.full_name.toLowerCase().includes(q.trim().toLowerCase())).length === 1) {
-                  setPlayerId(String(match.player_id));
+                const fq = fold(q.trim());
+                const matches = roster.filter((p) => fold(p.full_name).includes(fq));
+                if (matches.length === 1) {
+                  setPlayerId(String(matches[0].player_id));
                 }
               }
             }}

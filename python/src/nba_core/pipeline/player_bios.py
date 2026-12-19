@@ -20,12 +20,22 @@ ESPN_TEAMS_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/t
 ESPN_ROSTER_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/{team_id}/roster"
 
 
+_LATIN_TRANSLIT = str.maketrans(
+    {"đ": "d", "ð": "d", "ł": "l", "ø": "o", "ß": "ss", "æ": "ae", "œ": "oe"}
+)
+_NAME_SUFFIXES = frozenset({"jr", "sr", "ii", "iii", "iv", "v"})
+
+
 def normalize_player_name(name: str) -> str:
-    """Fold accents, punctuation, and generational suffixes for reliable cross-source matching."""
-    nfkd = unicodedata.normalize("NFKD", name)
-    ascii_only = "".join(ch for ch in nfkd if not unicodedata.combining(ch)).lower()
+    """Fold accents, punctuation, and trailing generational suffixes for reliable cross-source matching."""
+    nfkd = unicodedata.normalize("NFKD", str(name or ""))
+    ascii_only = "".join(ch for ch in nfkd if not unicodedata.combining(ch)).lower().translate(
+        _LATIN_TRANSLIT
+    )
     ascii_only = re.sub(r"[^a-z0-9\s]", "", ascii_only)
-    tokens = [t for t in ascii_only.split() if t not in ("jr", "sr", "ii", "iii", "iv", "v")]
+    tokens = ascii_only.split()
+    while len(tokens) > 1 and tokens[-1] in _NAME_SUFFIXES:
+        tokens.pop()
     return " ".join(tokens)
 
 

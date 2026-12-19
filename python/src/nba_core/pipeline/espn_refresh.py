@@ -337,6 +337,133 @@ def _recompute_team_season_standings(
             )
 
 
+_ESPN_ID_THRESHOLD = 3_000_000
+
+
+def deduplicate_espn_players(conn: duckdb.DuckDBPyConnection) -> int:
+    """Merge duplicate ESPN-ID player rows into their canonical NBA player_id rows.
+
+    Returns the number of duplicate player records merged and removed.
+    """
+    rows = conn.execute("SELECT player_id, full_name FROM dim_players ORDER BY player_id ASC").fetchall()
+    canonical_by_norm: dict[str, tuple[int, str]] = {}
+    duplicates: list[tuple[int, int, str]] = []
+
+    for pid_raw, name_raw in rows:
+        pid = int(pid_raw)
+        name = str(name_raw)
+        key = _norm_name(name)
+        if not key:
+            continue
+        if pid < _ESPN_ID_THRESHOLD:
+            canonical_by_norm.setdefault(key, (pid, name))
+        elif key in canonical_by_norm:
+            canon_pid, canon_name = canonical_by_norm[key]
+            duplicates.append((pid, canon_pid, canon_name))
+
+    if not duplicates:
+        return 0
+
+    existing_tables = {
+        str(r[0])
+        for r in conn.execute(
+            "SELECT table_name FROM information_schema.tables WHERE table_schema = 'main'"
+        ).fetchall()
+    }
+    has_player_ratings = "mart_player_ratings" in existing_tables
+
+    for dup_pid, canon_pid, canon_name in duplicates:
+        dup_seasons = conn.execute(
+            """
+            SELECT season, team_id, gp, minutes, pts, reb, oreb, dreb, ast, stl, blk, tov, pf,
+                   fgm, fga, fg3m, fg3a, ftm, fta, plus_minus
+            FROM fact_player_season_stats
+            WHERE player_id = ?
+            """,
+            [dup_pid],
+        ).fetchall()
+
+        for row in dup_seasons:
+            (
+                season, team_id, d_gp, d_min, d_pts, d_reb, d_oreb, d_dreb,
+                d_ast, d_stl, d_blk, d_tov, d_pf,
+                d_fgm, d_fga, d_fg3m, d_fg3a, d_ftm, d_fta, d_pm,
+            ) = row
+            canon_row = conn.execute(
+                """
+                SELECT gp, minutes, pts, reb, oreb, dreb, ast, stl, blk, tov, pf,
+                       fgm, fga, fg3m, fg3a, ftm, fta, plus_minus
+                FROM fact_player_season_stats
+                WHERE season = ? AND player_id = ?
+                """,
+                [season, canon_pid],
+            ).fetchone()
+
+            if canon_row:
+                gp = int(canon_row[0]) + int(d_gp)
+                tot_min = float(canon_row[1]) + float(d_min)
+                pts = float(canon_row[2]) + float(d_pts)
+                reb = float(canon_row[3]) + float(d_reb)
+                oreb = float(canon_row[4]) + float(d_oreb)
+                dreb = float(canon_row[5]) + float(d_dreb)
+                ast = float(canon_row[6]) + float(d_ast)
+                stl = float(canon_row[7]) + float(d_stl)
+                blk = float(canon_row[8]) + float(d_blk)
+                tov = float(canon_row[9]) + float(d_tov)
+                pf = float(canon_row[10]) + float(d_pf)
+                fgm = float(canon_row[11]) + float(d_fgm)
+                fga = float(canon_row[12]) + float(d_fga)
+                fg3m = float(canon_row[13]) + float(d_fg3m)
+                fg3a = float(canon_row[14]) + float(d_fg3a)
+                ftm = float(canon_row[15]) + float(d_ftm)
+                fta = float(canon_row[16]) + float(d_fta)
+                pm = float(canon_row[17]) + float(d_pm)
+                ts_denom = 2.0 * (fga + 0.44 * fta)
+                ts_pct = round(pts / ts_denom, 4) if ts_denom > 0 else 0.0
+                efg_pct = round((fgm + 0.5 * fg3m) / fga, 4) if fga > 0 else 0.0
+                conn.execute(
+                    """
+                    UPDATE fact_player_season_stats
+                    SET team_id = ?, gp = ?, minutes = ?, pts = ?, reb = ?, oreb = ?, dreb = ?,
+                        ast = ?, stl = ?, blk = ?, tov = ?, pf = ?,
+                        fgm = ?, fga = ?, fg3m = ?, fg3a = ?, ftm = ?, fta = ?,
+                        plus_minus = ?, ts_pct = ?, efg_pct = ?
+                    WHERE season = ? AND player_id = ?
+                    """,
+                    [
+                        int(team_id), gp, tot_min, pts, reb, oreb, dreb,
+                        ast, stl, blk, tov, pf,
+                        fgm, fga, fg3m, fg3a, ftm, fta,
+                        pm, ts_pct, efg_pct,
+                        season, canon_pid,
+                    ],
+                )
+                conn.execute(
+                    "DELETE FROM fact_player_season_stats WHERE season = ? AND player_id = ?",
+                    [season, dup_pid],
+                )
+            else:
+                conn.execute(
+                    "UPDATE fact_player_season_stats SET player_id = ? WHERE season = ? AND player_id = ?",
+                    [canon_pid, season, dup_pid],
+                )
+
+        conn.execute(
+            "UPDATE fact_shots SET player_id = ?, player_name = ? WHERE player_id = ?",
+            [canon_pid, canon_name, dup_pid],
+        )
+        conn.execute(
+            "UPDATE fact_pbp SET player_id = ? WHERE player_id = ?",
+            [canon_pid, dup_pid],
+        )
+        if has_player_ratings:
+            conn.execute("DELETE FROM mart_player_ratings WHERE player_id = ?", [dup_pid])
+        conn.execute("DELETE FROM dim_players WHERE player_id = ?", [dup_pid])
+
+    logger.info("Merged %d duplicate ESPN player row(s) into canonical NBA player_ids.", len(duplicates))
+    return len(duplicates)
+
+
 def run_espn_incremental_refresh(
     seasons: list[str] | None = None,
     db_path: Path | None = None,
@@ -358,11 +485,16 @@ def run_espn_incremental_refresh(
     }
 
     with get_connection(db_path, read_only=False) as conn:
+        merged_dups = deduplicate_espn_players(conn)
+        if merged_dups:
+            summary["players_deduplicated"] = merged_dups
         team_rows = conn.execute("SELECT team_id, abbr FROM dim_teams").fetchall()
         team_id_by_abbr = {str(r[1]): int(r[0]) for r in team_rows}
         player_id_by_norm = {
             _norm_name(str(r[1])): int(r[0])
-            for r in conn.execute("SELECT player_id, full_name FROM dim_players").fetchall()
+            for r in conn.execute(
+                "SELECT player_id, full_name FROM dim_players ORDER BY player_id DESC"
+            ).fetchall()
         }
 
         conn.execute(

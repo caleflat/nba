@@ -12,6 +12,7 @@ import os
 import re
 import threading
 import time
+import unicodedata
 from typing import Any
 
 import httpx
@@ -55,8 +56,27 @@ def _norm_abbr(raw: str) -> str:
     return ESPN_TO_NBA_ABBR.get(up, up)
 
 
+_LATIN_TRANSLIT = str.maketrans(
+    {"đ": "d", "ð": "d", "ł": "l", "ø": "o", "ß": "ss", "æ": "ae", "œ": "oe"}
+)
+_NAME_SUFFIXES = frozenset({"jr", "sr", "ii", "iii", "iv", "v"})
+
+
+def _fold_accents(text: str) -> str:
+    """Fold Unicode diacritics and special Latin letters to lowercase ASCII."""
+    nfkd = unicodedata.normalize("NFKD", str(text or ""))
+    return "".join(ch for ch in nfkd if not unicodedata.combining(ch)).lower().translate(
+        _LATIN_TRANSLIT
+    )
+
+
 def _norm_name(name: str) -> str:
-    return re.sub(r"[^a-z0-9]", "", name.lower())
+    """Fold accents, punctuation, and trailing generational suffixes for cross-source matching."""
+    folded = re.sub(r"[^a-z0-9\s]", "", _fold_accents(name))
+    tokens = folded.split()
+    while len(tokens) > 1 and tokens[-1] in _NAME_SUFFIXES:
+        tokens.pop()
+    return "".join(tokens)
 
 
 def _cache_get(key: str) -> Any | None:

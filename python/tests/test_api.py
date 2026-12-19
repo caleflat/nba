@@ -231,4 +231,88 @@ def test_visit_telemetry_helpers_and_endpoint(client: TestClient) -> None:
     assert resp.status_code == 204
 
 
+def test_norm_name_and_deduplicate_espn_players(tmp_path) -> None:
+    from nba_core.api.live_nba import _norm_name
+    from nba_core.db import get_connection, init_schema
+    from nba_core.pipeline.espn_refresh import deduplicate_espn_players
+
+    assert _norm_name("Hugo González") == _norm_name("Hugo Gonzalez")
+    assert _norm_name("Tidjane Salaün") == _norm_name("Tidjane Salaun")
+    assert _norm_name("Nikola Topić") == _norm_name("Nikola Topic")
+    assert _norm_name("Yanic Konan Niederhäuser") == _norm_name("Yanic Konan Niederhauser")
+    assert _norm_name("Craig Porter Jr.") == _norm_name("Craig Porter")
+    assert _norm_name("V.J. Edgecombe") == "vjedgecombe"
+
+    db_path = tmp_path / "dedup.duckdb"
+    init_schema(db_path)
+    with get_connection(db_path, read_only=False) as conn:
+        conn.execute(
+            "INSERT INTO dim_teams VALUES (1610612738, 'BOS', 'Boston Celtics', 'Celtics', 'Boston', 'East', 'Atlantic', '#007A33', '#BA9653')"
+        )
+        conn.execute(
+            "INSERT INTO dim_players VALUES (1642864, 'Hugo González', 1610612738, 'SG', 20.9, '6'' 6\"', 205)"
+        )
+        conn.execute(
+            "INSERT INTO dim_players VALUES (5175647, 'Hugo Gonzalez', 1610612738, 'G', 20.9, '6'' 6\"', 205)"
+        )
+        conn.execute(
+            """
+            INSERT INTO fact_player_season_stats VALUES
+            ('2026-27', 1642864, 1610612738, 'SG', 20.9, 27, 388.6, 108, 50, 10, 40, 20, 10, 5, 15, 30, 40, 90, 15, 45, 13, 18, 12, 112, 110, 2, 0.16, 0.55, 0.52, 0.10, 0.08, 99, 0.08),
+            ('2026-27', 5175647, 1610612738, 'G', 20.9, 1, 29.0, 15, 4, 1, 3, 2, 1, 0, 1, 2, 6, 10, 3, 5, 0, 0, 5, 112, 112, 0, 0.18, 0.75, 0.75, 0.12, 0.08, 99, 0.08)
+            """
+        )
+        conn.execute(
+            "INSERT INTO fact_shots VALUES ('g1_1', '2026-27', '0022600001', '2026-12-18', 5175647, 'Hugo Gonzalez', 1610612738, 1, 10, 0, 'Jump Shot', '3PT Field Goal', 'Above the Break 3', 'Center(C)', '24+ ft.', 25.0, 0.0, 250.0, TRUE, 3)"
+        )
+
+        merged = deduplicate_espn_players(conn)
+        assert merged == 1
+        assert conn.execute("SELECT COUNT(*) FROM dim_players").fetchone()[0] == 1
+        gp, pts = conn.execute(
+            "SELECT gp, pts FROM fact_player_season_stats WHERE player_id = 1642864 AND season = '2026-27'"
+        ).fetchone()
+        assert gp == 28
+        assert pts == 123.0
+        shot_pid, shot_name = conn.execute(
+            "SELECT player_id, player_name FROM fact_shots WHERE shot_id = 'g1_1'"
+        ).fetchone()
+        assert shot_pid == 1642864
+        assert shot_name == "Hugo González"
+
+
+def test_accent_insensitive_player_search(tmp_path) -> None:
+    from nba_core.api.main import create_app
+    from nba_core.db import get_connection, init_schema
+
+    db_path = tmp_path / "accent_search.duckdb"
+    init_schema(db_path)
+    with get_connection(db_path, read_only=False) as conn:
+        conn.execute(
+            "INSERT INTO dim_teams VALUES (1610612738, 'BOS', 'Boston Celtics', 'Celtics', 'Boston', 'East', 'Atlantic', '#007A33', '#BA9653')"
+        )
+        conn.execute(
+            "INSERT INTO dim_players VALUES (1642864, 'Hugo González', 1610612738, 'SG', 20.9, '6'' 6\"', 205)"
+        )
+        conn.execute(
+            """
+            INSERT INTO fact_player_season_stats VALUES
+            ('2026-27', 1642864, 1610612738, 'SG', 20.9, 28, 417.6, 123, 54, 11, 43, 22, 11, 5, 16, 32, 46, 100, 18, 50, 13, 18, 17, 112, 110, 2, 0.16, 0.57, 0.55, 0.10, 0.08, 99, 0.08)
+            """
+        )
+
+    c = TestClient(create_app(db_path=db_path))
+    r1 = c.get("/api/players", params={"season": "2026-27", "search": "gonzalez", "min_gp": 1})
+    assert r1.status_code == 200
+    assert len(r1.json()["players"]) == 1
+    assert r1.json()["players"][0]["player_id"] == 1642864
+    assert r1.json()["players"][0]["gp"] == 28
+
+    r2 = c.get("/api/search", params={"season": "2026-27", "q": "hugo gonzalez"})
+    assert r2.status_code == 200
+    assert len(r2.json()["players"]) == 1
+    assert r2.json()["players"][0]["player_id"] == 1642864
+
+
+
 
