@@ -287,7 +287,16 @@ export default function GameDetailPage({
   const xScale = (s: number) => pad.left + (s / maxSec) * (w - pad.left - pad.right);
   const yScale = (wp: number) => pad.top + (1 - wp) * (h - pad.top - pad.bottom);
 
-  const pathD = pbp
+  // Filter out retroactive scorekeeper edits with backward timestamps so the WP curve stays strictly monotonic
+  const wpSeries: PbpEvent[] = [];
+  let maxElapsedSeen = -1;
+  for (const e of pbp) {
+    if (e.seconds_elapsed < maxElapsedSeen) continue;
+    maxElapsedSeen = e.seconds_elapsed;
+    wpSeries.push(e);
+  }
+
+  const pathD = wpSeries
     .map(
       (e, i) =>
         `${i === 0 ? "M" : "L"}${xScale(e.seconds_elapsed).toFixed(1)},${yScale(e.home_win_prob).toFixed(1)}`
@@ -653,7 +662,7 @@ export default function GameDetailPage({
                       strokeWidth={2}
                       strokeLinejoin="round"
                     />
-                    {pbp.map((ev) => (
+                    {wpSeries.map((ev) => (
                       <circle
                         key={ev.event_num}
                         cx={xScale(ev.seconds_elapsed)}
