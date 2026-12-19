@@ -571,8 +571,16 @@ def _fetch_espn_boxscore(
 
     live_pbp: list[dict[str, Any]] = []
     last_wp = 0.5
+    p_pts: dict[str, int] = {}
+    p_ast: dict[str, int] = {}
+    p_reb: dict[str, int] = {}
+    p_blk: dict[str, int] = {}
+    p_stl: dict[str, int] = {}
+    p_tov: dict[str, int] = {}
+    p_pf: dict[str, int] = {}
+
     for idx, pl in enumerate(raw.get("plays") or [], start=1):
-        text = str(pl.get("text") or "").strip()
+        text = " ".join(str(pl.get("text") or "").split())
         if not text:
             continue
         p_num = int((pl.get("period") or {}).get("number") or 1)
@@ -581,13 +589,64 @@ def _fetch_espn_boxscore(
         if play_id in wp_by_play_id:
             last_wp = wp_by_play_id[play_id]
         t_id_str = str((pl.get("team") or {}).get("id") or "")
+        type_text = str((pl.get("type") or {}).get("text") or "play")
+        type_lower = type_text.lower()
+        text_lower = text.lower()
+        pids = [
+            str((part.get("athlete") or {}).get("id") or "")
+            for part in (pl.get("participants") or [])
+            if (part.get("athlete") or {}).get("id")
+        ]
+        p0 = pids[0] if len(pids) >= 1 else ""
+        p1 = pids[1] if len(pids) >= 2 else ""
+
+        score_val = _safe_int(pl.get("scoreValue"))
+        if pl.get("scoringPlay") and score_val > 0 and p0:
+            p_pts[p0] = p_pts.get(p0, 0) + score_val
+            ast_m = re.search(r"\(([^()]+?)\s+assists\)$", text, flags=re.IGNORECASE)
+            if p1 and ast_m:
+                p_ast[p1] = p_ast.get(p1, 0) + 1
+                assister = ast_m.group(1).strip()
+                text = f"{text[:ast_m.start()].rstrip()} ({p_pts[p0]} PTS · {assister} {p_ast[p1]} AST)"
+            else:
+                text = f"{text} ({p_pts[p0]} PTS)"
+        elif " blocks " in text_lower and p1:
+            p_blk[p1] = p_blk.get(p1, 0) + 1
+            text = f"{text} ({p_blk[p1]} BLK)"
+        elif "rebound" in type_lower and p0 and "team rebound" not in text_lower:
+            p_reb[p0] = p_reb.get(p0, 0) + 1
+            text = f"{text} ({p_reb[p0]} REB)"
+        elif (
+            "turnover" in type_lower
+            or "turnover" in text_lower
+            or "bad pass" in text_lower
+            or "lost ball" in text_lower
+            or "traveling" in text_lower
+        ) and p0 and "shot clock" not in text_lower and "team" not in text_lower:
+            p_tov[p0] = p_tov.get(p0, 0) + 1
+            stl_m = re.search(r"\(([^()]+?)\s+steals\)$", text, flags=re.IGNORECASE)
+            if p1 and stl_m:
+                p_stl[p1] = p_stl.get(p1, 0) + 1
+                stealer = stl_m.group(1).strip()
+                text = f"{text[:stl_m.start()].rstrip()} ({p_tov[p0]} TOV · {stealer} {p_stl[p1]} STL)"
+            else:
+                text = f"{text} ({p_tov[p0]} TOV)"
+        elif (
+            "foul" in type_lower
+            and "technical" not in type_lower
+            and "defensive 3" not in type_lower
+            and p0
+        ):
+            p_pf[p0] = p_pf.get(p0, 0) + 1
+            text = f"{text} ({p_pf[p0]} PF)"
+
         live_pbp.append(
             {
                 "event_num": _safe_int(pl.get("sequenceNumber")) or idx,
                 "period": p_num,
                 "clock": clk_disp,
                 "seconds_elapsed": round(_clock_to_elapsed(p_num, clk_disp), 1),
-                "event_type": str((pl.get("type") or {}).get("text") or "play"),
+                "event_type": type_text,
                 "team_id": None,
                 "team_abbr": espn_tid_to_abbr.get(t_id_str),
                 "player_id": None,

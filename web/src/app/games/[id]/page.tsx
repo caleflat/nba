@@ -740,11 +740,13 @@ export default function GameDetailPage({
                         <td className="px-2 py-1.5 align-top whitespace-nowrap num text-[11px] text-[var(--text-muted)]">
                           Q{ev.period} {ev.clock}
                         </td>
-                        <td className="px-1 py-1.5 align-top leading-snug">
+                        <td className="px-1.5 py-1.5 align-top leading-snug">
                           {ev.team_abbr && (
-                            <span className="font-bold mr-1 text-[var(--text-secondary)]">
-                              {ev.team_abbr}
-                            </span>
+                            <>
+                              <span className="inline-block font-bold text-[10.5px] text-[var(--text-secondary)] mr-1.5">
+                                {ev.team_abbr}
+                              </span>{" "}
+                            </>
                           )}
                           <span>{ev.description}</span>
                         </td>

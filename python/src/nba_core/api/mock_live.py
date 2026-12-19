@@ -347,7 +347,7 @@ class MockLiveEngine:
                     rebber = self._rng.choice(opp_players[:4])
                     rebber["reb"] += 1
                     rebber["dreb"] += 1
-                    desc = f"{scorer['name']} misses jumper ({rebber['name']} defensive rebound)"
+                    desc = f"{scorer['name']} misses jumper ({rebber['name']} {rebber['reb']} REB)"
 
                 if pts_scored > 0:
                     if is_home:
@@ -369,11 +369,13 @@ class MockLiveEngine:
                             if p["starter"]:
                                 p["plus_minus"] -= pts_scored
 
-                    # Occasional assist
+                    # Occasional assist + running game stat totals
                     if pts_scored in (2, 3) and self._rng.random() < 0.65:
                         passer = self._rng.choice([p for p in players[:5] if p is not scorer])
                         passer["ast"] += 1
-                        desc += f" ({passer['name']} assists)"
+                        desc += f" ({scorer['pts']} PTS · {passer['name']} {passer['ast']} AST)"
+                    else:
+                        desc += f" ({scorer['pts']} PTS)"
 
                 el = _elapsed(g["period"], g["secs_rem"])
                 wp = in_game_home_win_prob(
