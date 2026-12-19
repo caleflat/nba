@@ -73,3 +73,69 @@ def test_seed_team_ratings_and_predictions(tmp_path: Path) -> None:
             """
         ).fetchone()[0]
         assert bad_probs == 0
+
+
+def test_espn_shot_coordinate_extraction() -> None:
+    from nba_core.pipeline.espn_refresh import _extract_espn_shots
+
+    summary = {
+        "header": {
+            "competitions": [
+                {
+                    "competitors": [
+                        {"team": {"id": "2", "abbreviation": "BOS"}},
+                        {"team": {"id": "13", "abbreviation": "LAL"}},
+                    ]
+                }
+            ]
+        },
+        "plays": [
+            {
+                "id": "1",
+                "sequenceNumber": "10",
+                "shootingPlay": True,
+                "scoringPlay": True,
+                "scoreValue": 3,
+                "text": "Jayson Tatum makes 23-foot three point jumper",
+                "period": {"number": 1},
+                "clock": {"displayValue": "10:12"},
+                "type": {"text": "Jump Shot"},
+                "team": {"id": "2"},
+                "participants": [{"athlete": {"id": "4065648"}}],
+                "coordinate": {"x": 49, "y": 1},
+            },
+            {
+                "id": "2",
+                "sequenceNumber": "11",
+                "shootingPlay": True,
+                "scoringPlay": True,
+                "scoreValue": 1,
+                "text": "Jayson Tatum makes free throw 1 of 1",
+                "period": {"number": 1},
+                "clock": {"displayValue": "9:55"},
+                "type": {"text": "Free Throw"},
+                "team": {"id": "2"},
+                "participants": [{"athlete": {"id": "4065648"}}],
+                "coordinate": {"x": 25, "y": 15},
+            },
+        ],
+    }
+
+    rows = _extract_espn_shots(
+        summary,
+        season="2026-27",
+        game_id="0022600001",
+        game_date="2026-12-18",
+        team_id_by_abbr={"BOS": 1610612738, "LAL": 1610612747},
+        player_id_by_norm={"jaysontatum": 1628369},
+        espn_ath_name_by_id={"4065648": "Jayson Tatum"},
+    )
+    assert len(rows) == 1  # free throw filtered out
+    shot = rows[0]
+    assert shot[4] == 1628369
+    assert shot[12] == "Right Corner 3"
+    assert shot[16] == 240.0
+    assert shot[17] == 10.0
+    assert shot[18] is True
+    assert shot[19] == 3
+
