@@ -115,6 +115,29 @@ def _extract_espn_broadcast(comp: dict[str, Any]) -> str | None:
     return other[0] if other else None
 
 
+def _extract_espn_odds(comp: dict[str, Any]) -> tuple[str | None, float | None]:
+    odds_list = comp.get("odds") or []
+    if not odds_list:
+        return None, None
+    o = odds_list[0] or {}
+    raw_details = str(o.get("details") or "").strip()
+    spread: str | None = None
+    if raw_details:
+        parts = raw_details.split()
+        if len(parts) == 2:
+            spread = f"{_norm_abbr(parts[0])} {parts[1]}"
+        else:
+            spread = raw_details
+    ou_raw = o.get("overUnder")
+    ou: float | None = None
+    if ou_raw is not None:
+        try:
+            ou = round(float(ou_raw), 1)
+        except (TypeError, ValueError):
+            ou = None
+    return spread, ou
+
+
 def parse_espn_scoreboard(raw: dict[str, Any]) -> dict[str, Any]:
     """Parse ESPN NBA scoreboard JSON into FiveOnFive's ScoreboardResponse shape."""
     day = str((raw.get("day") or {}).get("date") or "")
@@ -148,6 +171,7 @@ def parse_espn_scoreboard(raw: dict[str, Any]) -> dict[str, Any]:
         h_score = _safe_int(home_c.get("score")) if status != "scheduled" else None
         a_score = _safe_int(away_c.get("score")) if status != "scheduled" else None
 
+        spread, over_under = _extract_espn_odds(comp)
         games.append(
             {
                 "game_id": str(ev.get("id") or ""),
@@ -156,6 +180,8 @@ def parse_espn_scoreboard(raw: dict[str, Any]) -> dict[str, Any]:
                 "period": period,
                 "game_clock": clock,
                 "broadcast": _extract_espn_broadcast(comp),
+                "spread": spread,
+                "over_under": over_under,
                 "home_team_id": 0,
                 "home_abbr": h_abbr,
                 "home_name": h_name,

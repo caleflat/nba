@@ -103,6 +103,8 @@ export default function GamesPage() {
         status: live.status,
         status_text: live.status_text,
         broadcast: live.broadcast ?? g.broadcast,
+        spread: live.spread ?? g.spread,
+        over_under: live.over_under ?? g.over_under,
         home_score: live.home_score ?? g.home_score,
         away_score: live.away_score ?? g.away_score,
         home_record: live.home_record || g.home_record,
@@ -278,6 +280,13 @@ export default function GamesPage() {
                         </div>
                       ))}
                     </div>
+
+                    {(g.spread || g.over_under != null) && (
+                      <div className="pt-1.5 border-t border-[var(--border-subtle)]/60 flex items-center justify-between text-[10.5px] text-[var(--text-muted)] num">
+                        <span>{g.spread ? `Line: ${g.spread}` : ""}</span>
+                        {g.over_under != null && <span>O/U {g.over_under.toFixed(1)}</span>}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>

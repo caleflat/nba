@@ -402,6 +402,13 @@ export default function GameDetailPage({
               <div className="text-[11px] text-[var(--text-muted)] num">
                 {formatGameDate(game.game_date)}
               </div>
+              {(game.spread || game.over_under != null) && (
+                <div className="text-[10.5px] text-[var(--text-secondary)] num font-semibold mt-0.5">
+                  {game.spread ?? ""}
+                  {game.spread && game.over_under != null ? " · " : ""}
+                  {game.over_under != null ? `O/U ${game.over_under.toFixed(1)}` : ""}
+                </div>
+              )}
             </div>
 
             <Link href={`/teams/${game.home_abbr}`} className="flex items-center gap-2.5 group">

@@ -45,6 +45,8 @@ export interface ScoreboardGame {
   away_record: string;
   away_score: number | null;
   broadcast?: string | null;
+  spread?: string | null;
+  over_under?: number | null;
   home_leader: ScoreboardLeader | null;
   away_leader: ScoreboardLeader | null;
 }
@@ -223,6 +225,8 @@ export interface GamePrediction {
   status: "final" | "scheduled" | "live" | string;
   status_text?: string | null;
   broadcast?: string | null;
+  spread?: string | null;
+  over_under?: number | null;
   home_team_id: number;
   home_abbr: string;
   home_name: string;

@@ -162,6 +162,30 @@ def _extract_espn_broadcast(comp: dict[str, Any]) -> str | None:
     return other[0] if other else None
 
 
+def _extract_espn_odds(comp: dict[str, Any]) -> tuple[str | None, float | None]:
+    """Extract consensus/DraftKings point spread (e.g. 'POR -4.5') and over/under total."""
+    odds_list = comp.get("odds") or []
+    if not odds_list:
+        return None, None
+    o = odds_list[0] or {}
+    raw_details = str(o.get("details") or "").strip()
+    spread: str | None = None
+    if raw_details:
+        parts = raw_details.split()
+        if len(parts) == 2:
+            spread = f"{_norm_abbr(parts[0])} {parts[1]}"
+        else:
+            spread = raw_details
+    ou_raw = o.get("overUnder")
+    ou: float | None = None
+    if ou_raw is not None:
+        try:
+            ou = round(float(ou_raw), 1)
+        except (TypeError, ValueError):
+            ou = None
+    return spread, ou
+
+
 def _fetch_espn_scoreboard(
     date_iso: str | None = None,
     *,
@@ -223,6 +247,7 @@ def _fetch_espn_scoreboard(
             nba_gid = nba_game_lookup.get((day, h_abbr, a_abbr))
         game_id = nba_gid or str(ev.get("id") or "")
 
+        spread, over_under = _extract_espn_odds(comp)
         parsed_games.append(
             {
                 "game_id": game_id,
@@ -232,6 +257,8 @@ def _fetch_espn_scoreboard(
                 "period": period,
                 "game_clock": clock,
                 "broadcast": _extract_espn_broadcast(comp),
+                "spread": spread,
+                "over_under": over_under,
                 "home_team_id": (team_id_by_abbr or {}).get(h_abbr, 0),
                 "home_abbr": h_abbr,
                 "home_name": h_name,

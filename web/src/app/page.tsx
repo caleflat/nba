@@ -167,6 +167,13 @@ export default function HomeHubPage() {
                         </div>
                       ))}
                     </div>
+
+                    {(g.spread || g.over_under !== undefined && g.over_under !== null) && (
+                      <div className="pt-1 border-t border-[var(--border-subtle)]/60 flex items-center justify-between text-[10px] text-[var(--text-muted)] num">
+                        <span>{g.spread ?? ""}</span>
+                        {g.over_under != null && <span>O/U {g.over_under.toFixed(1)}</span>}
+                      </div>
+                    )}
                   </Link>
                 );
               })}

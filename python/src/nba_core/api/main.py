@@ -721,6 +721,8 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                             away_record=g["away_record"],
                             away_score=g["away_score"],
                             broadcast=g.get("broadcast"),
+                            spread=g.get("spread"),
+                            over_under=g.get("over_under"),
                             home_leader=ScoreboardLeaderOut(**g["home_leader"]) if g["home_leader"] else None,
                             away_leader=ScoreboardLeaderOut(**g["away_leader"]) if g["away_leader"] else None,
                         )
@@ -1446,32 +1448,45 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 games_out = [*mock_games, *games_out]
                 total_count += len(mock_games)
 
-            # Overlay live scoreboard status/clock/scores onto today's games in current season
+            # Overlay live scoreboard status/clock/scores/odds onto today's games in current season
             if season == settings.current_season and games_out:
-                live_sb = fetch_live_scoreboard()
-                if live_sb and live_sb.get("games"):
-                    by_gid = {g["game_id"]: g for g in live_sb["games"] if g.get("game_id")}
-                    by_matchup = {
-                        (str(live_sb.get("game_date") or ""), g["home_abbr"], g["away_abbr"]): g
-                        for g in live_sb["games"]
-                    }
-                    for gm in games_out:
-                        lg = by_gid.get(gm.game_id) or by_matchup.get(
-                            (gm.game_date, gm.home_abbr, gm.away_abbr)
-                        )
-                        if lg:
-                            gm.status = lg["status"]
-                            gm.status_text = lg["status_text"]
-                            if lg.get("broadcast"):
-                                gm.broadcast = lg["broadcast"]
-                            if lg.get("home_score") is not None:
-                                gm.home_score = lg["home_score"]
-                            if lg.get("away_score") is not None:
-                                gm.away_score = lg["away_score"]
-                            if lg.get("home_record"):
-                                gm.home_record = lg["home_record"]
-                            if lg.get("away_record"):
-                                gm.away_record = lg["away_record"]
+                sb_sources = [fetch_live_scoreboard()]
+                today_espn = _fetch_espn_scoreboard(date_iso=today_et)
+                if today_espn:
+                    sb_sources.append(today_espn)
+
+                by_gid: dict[str, dict] = {}
+                by_matchup: dict[tuple[str, str, str], dict] = {}
+                for sb_src in sb_sources:
+                    if not sb_src or not sb_src.get("games"):
+                        continue
+                    sb_day = str(sb_src.get("game_date") or today_et)
+                    for g_item in sb_src["games"]:
+                        if g_item.get("game_id"):
+                            by_gid.setdefault(g_item["game_id"], g_item)
+                        by_matchup.setdefault((sb_day, g_item["home_abbr"], g_item["away_abbr"]), g_item)
+
+                for gm in games_out:
+                    lg = by_gid.get(gm.game_id) or by_matchup.get(
+                        (gm.game_date, gm.home_abbr, gm.away_abbr)
+                    )
+                    if lg:
+                        gm.status = lg["status"]
+                        gm.status_text = lg["status_text"]
+                        if lg.get("broadcast"):
+                            gm.broadcast = lg["broadcast"]
+                        if lg.get("spread"):
+                            gm.spread = lg["spread"]
+                        if lg.get("over_under") is not None:
+                            gm.over_under = lg["over_under"]
+                        if lg.get("home_score") is not None:
+                            gm.home_score = lg["home_score"]
+                        if lg.get("away_score") is not None:
+                            gm.away_score = lg["away_score"]
+                        if lg.get("home_record"):
+                            gm.home_record = lg["home_record"]
+                        if lg.get("away_record"):
+                            gm.away_record = lg["away_record"]
 
             return GamesResponse(season=season, total_count=total_count, games=games_out)
         finally:
@@ -1621,6 +1636,27 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 game_out.status_text = boxscore_out.status_text
                 game_out.home_score = boxscore_out.home.score
                 game_out.away_score = boxscore_out.away.score
+
+            # Attach Vegas spread, O/U & broadcast when ESPN has odds for this game date
+            if game_out.season == settings.current_season:
+                odds_sb = _fetch_espn_scoreboard(date_iso=game_out.game_date)
+                if odds_sb and odds_sb.get("games"):
+                    odds_match = next(
+                        (
+                            og
+                            for og in odds_sb["games"]
+                            if og["home_abbr"] == game_out.home_abbr
+                            and og["away_abbr"] == game_out.away_abbr
+                        ),
+                        None,
+                    )
+                    if odds_match:
+                        if odds_match.get("spread"):
+                            game_out.spread = odds_match["spread"]
+                        if odds_match.get("over_under") is not None:
+                            game_out.over_under = odds_match["over_under"]
+                        if odds_match.get("broadcast"):
+                            game_out.broadcast = odds_match["broadcast"]
 
             pbp_rows = conn.execute(
                 """
