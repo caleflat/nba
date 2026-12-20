@@ -67,7 +67,7 @@ model:
 
 test:
 	$(VENV)/bin/pytest python/tests -v
-	cd web && npx tsc --noEmit && npm run build
+	cd web && npm test && npx tsc --noEmit && npm run build
 
 lint:
 	$(VENV)/bin/ruff check python/src python/tests

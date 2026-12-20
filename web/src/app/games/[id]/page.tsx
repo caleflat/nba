@@ -7,6 +7,7 @@ import { useAppContext } from "@/components/AppProvider";
 import { ShotChartSVG } from "@/components/ShotChartSVG";
 import { TeamLogo } from "@/components/TeamLogo";
 import { api, fmtPct, fmtSigned, formatGameDate, formatStatusText, getTodayEtIso } from "@/lib/api";
+import { filterMonotonicWinProb } from "@/lib/gameUtils";
 import type { BoxScoreTeam, GameDetailResponse, PbpEvent } from "@/lib/types";
 
 function BoxScoreTable({ team, color }: { team: BoxScoreTeam; color: string }) {
@@ -288,13 +289,7 @@ export default function GameDetailPage({
   const yScale = (wp: number) => pad.top + (1 - wp) * (h - pad.top - pad.bottom);
 
   // Filter out retroactive scorekeeper edits with backward timestamps so the WP curve stays strictly monotonic
-  const wpSeries: PbpEvent[] = [];
-  let maxElapsedSeen = -1;
-  for (const e of pbp) {
-    if (e.seconds_elapsed < maxElapsedSeen) continue;
-    maxElapsedSeen = e.seconds_elapsed;
-    wpSeries.push(e);
-  }
+  const wpSeries = filterMonotonicWinProb(pbp);
 
   const pathD = wpSeries
     .map(

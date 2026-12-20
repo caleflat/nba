@@ -1,12 +1,13 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useRef, useState } from "react";
-import type { MetaResponse, ScoreboardGame, ScoreboardResponse } from "@/lib/types";
+import type { MetaResponse, ScoreboardResponse } from "@/lib/types";
 import { api } from "@/lib/api";
+import { mergeScoreboards, type ScoreFlashMap } from "@/lib/gameUtils";
 
 type Theme = "light" | "dark";
 export type WsStatus = "connected" | "connecting" | "offline";
-export type ScoreFlashMap = Record<string, { home?: boolean; away?: boolean }>;
+export type { ScoreFlashMap };
 
 interface AppContextValue {
   theme: Theme;
@@ -22,56 +23,6 @@ interface AppContextValue {
 const AppContext = createContext<AppContextValue | null>(null);
 
 const WS_URL = process.env.NEXT_PUBLIC_WS_URL || "";
-
-function mergeScoreboards(
-  prev: ScoreboardResponse | null,
-  incoming: ScoreboardResponse
-): { merged: ScoreboardResponse; flashes: ScoreFlashMap } {
-  if (!prev || prev.games.length === 0) {
-    return { merged: incoming, flashes: {} };
-  }
-
-  const prevByMatchup = new Map<string, ScoreboardGame>();
-  for (const g of prev.games) {
-    prevByMatchup.set(`${g.away_abbr}@${g.home_abbr}`, g);
-  }
-
-  const flashes: ScoreFlashMap = {};
-  const mergedGames = incoming.games.map((g) => {
-    const key = `${g.away_abbr}@${g.home_abbr}`;
-    const old = prevByMatchup.get(key);
-    // Preserve official NBA game_id from DuckDB/HTTP scoreboard so /games/{id} resolves cleanly
-    const resolvedId = old?.game_id && old.game_id.startsWith("00") ? old.game_id : g.game_id;
-
-    if (old) {
-      const homeChanged =
-        g.home_score !== null && old.home_score !== null && g.home_score !== old.home_score;
-      const awayChanged =
-        g.away_score !== null && old.away_score !== null && g.away_score !== old.away_score;
-      if (homeChanged || awayChanged) {
-        flashes[resolvedId] = { home: homeChanged, away: awayChanged };
-      }
-    }
-
-    return {
-      ...g,
-      game_id: resolvedId,
-      home_team_id: old?.home_team_id || g.home_team_id,
-      away_team_id: old?.away_team_id || g.away_team_id,
-      home_leader: g.home_leader ?? old?.home_leader ?? null,
-      away_leader: g.away_leader ?? old?.away_leader ?? null,
-    };
-  });
-
-  return {
-    merged: {
-      game_date: incoming.game_date || prev.game_date,
-      source: incoming.source,
-      games: mergedGames,
-    },
-    flashes,
-  };
-}
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [theme, setTheme] = useState<Theme>("light");

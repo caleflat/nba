@@ -32,8 +32,8 @@ jobs:
       - name: Lint with Ruff
         run: ruff check python/src python/tests
 
-      - name: Run Pytest suite
-        run: pytest python/tests -v
+      - name: Run Pytest suite with coverage
+        run: pytest python/tests -v --cov=nba_core --cov-report=term-missing:skip-covered
 
   frontend:
     name: Frontend (Typecheck + Next.js Build)
@@ -55,6 +55,10 @@ jobs:
       - name: TypeScript typecheck
         working-directory: web
         run: npm run typecheck
+
+      - name: Frontend unit tests (Vitest)
+        working-directory: web
+        run: npm test
 
       - name: Production build
         working-directory: web

@@ -59,6 +59,11 @@ export function peekCache<T>(path: string, params?: QueryParams): T | null {
   return entry ? (entry.data as T) : null;
 }
 
+export function __clearApiCacheForTests(): void {
+  RESPONSE_CACHE.clear();
+  INFLIGHT.clear();
+}
+
 async function fetchJson<T>(
   path: string,
   params?: QueryParams,

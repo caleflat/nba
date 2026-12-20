@@ -429,6 +429,65 @@ def test_defensive_stats_and_custom_filters(tmp_path) -> None:
     assert pcts["def_on_off"]["rank"] == 1
     assert pcts["def_on_off"]["percentile"] == 99
 
+    # Pagination offset past end still returns accurate total_count via fallback
+    res_past = c.get("/api/players", params={"season": "2026-27", "limit": 10, "offset": 50})
+    assert res_past.status_code == 200
+    assert res_past.json()["total_count"] == 2
+    assert res_past.json()["players"] == []
+
+
+def test_api_404s_and_injuries_filters(client: TestClient, monkeypatch) -> None:
+    from nba_core.api import main as api_main
+
+    assert client.get("/api/players/99999999").status_code == 404
+    assert client.get("/api/teams/ZZZ").status_code == 404
+    assert client.get("/api/games/nonexistent_id").status_code == 404
+
+    fake_injuries = [
+        {
+            "injury_id": "1",
+            "player_id": 1628369,
+            "full_name": "Jayson Tatum",
+            "position": "SF",
+            "team_abbr": "BOS",
+            "team_name": "Boston Celtics",
+            "team_color": "#007A33",
+            "status": "Out",
+            "injury": "Left Knee",
+            "return_date": "2026-12-25",
+            "comment": "Resting.",
+            "updated_at": "2026-12-20T12:00Z",
+        },
+        {
+            "injury_id": "2",
+            "player_id": 2544,
+            "full_name": "LeBron James",
+            "position": "SF",
+            "team_abbr": "LAL",
+            "team_name": "Los Angeles Lakers",
+            "team_color": "#552583",
+            "status": "Day-To-Day",
+            "injury": "Right Ankle",
+            "return_date": None,
+            "comment": "Questionable.",
+            "updated_at": "2026-12-20T11:00Z",
+        },
+    ]
+    monkeypatch.setattr(api_main, "fetch_live_injuries", lambda **kwargs: list(fake_injuries))
+
+    r_all = client.get("/api/injuries")
+    assert r_all.status_code == 200
+    body = r_all.json()
+    assert body["total_count"] == 2
+    assert body["out_count"] == 1
+    assert body["dtd_count"] == 1
+
+    r_bos = client.get("/api/injuries", params={"team": "BOS", "status": "out"})
+    assert r_bos.status_code == 200
+    assert r_bos.json()["total_count"] == 1
+    assert r_bos.json()["injuries"][0]["full_name"] == "Jayson Tatum"
+
+
 
 
 
