@@ -26,17 +26,35 @@ web:
 
 dev:
 	@echo "Starting FastAPI (:8000) and Next.js (:3000)..."
-	@bash -c 'trap "kill 0" INT TERM EXIT; \
+	@bash -c '\
+	cleanup() { \
+		trap - INT TERM; \
+		kill "$$API_PID" "$$WEB_PID" 2>/dev/null || true; \
+		wait "$$API_PID" "$$WEB_PID" 2>/dev/null || true; \
+		exit 0; \
+	}; \
+	trap cleanup INT TERM; \
 	$(VENV)/bin/uvicorn nba_core.api.main:app --reload --reload-dir python/src --host 127.0.0.1 --port 8000 & \
-	(cd web && npm run dev) & \
-	wait'
+	API_PID=$$!; \
+	(cd web && exec npm run dev) & \
+	WEB_PID=$$!; \
+	wait "$$API_PID" "$$WEB_PID" 2>/dev/null || true'
 
 dev-live:
 	@echo "Starting FastAPI (:8000, NBA_MOCK_LIVE=1) and Next.js (:3000, local mock WebSocket)..."
-	@bash -c 'trap "kill 0" INT TERM EXIT; \
+	@bash -c '\
+	cleanup() { \
+		trap - INT TERM; \
+		kill "$$API_PID" "$$WEB_PID" 2>/dev/null || true; \
+		wait "$$API_PID" "$$WEB_PID" 2>/dev/null || true; \
+		exit 0; \
+	}; \
+	trap cleanup INT TERM; \
 	NBA_MOCK_LIVE=1 $(VENV)/bin/uvicorn nba_core.api.main:app --reload --reload-dir python/src --host 127.0.0.1 --port 8000 & \
-	(cd web && NEXT_PUBLIC_WS_URL=ws://127.0.0.1:8000/api/ws/mock npm run dev) & \
-	wait'
+	API_PID=$$!; \
+	(cd web && exec env NEXT_PUBLIC_WS_URL=ws://127.0.0.1:8000/api/ws/mock npm run dev) & \
+	WEB_PID=$$!; \
+	wait "$$API_PID" "$$WEB_PID" 2>/dev/null || true'
 
 seed:
 	$(VENV)/bin/nba-seed

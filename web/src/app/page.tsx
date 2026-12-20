@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useAppContext } from "@/components/AppProvider";
 import { TeamLogo } from "@/components/TeamLogo";
-import { api, fmtSigned, fmtWinPct } from "@/lib/api";
+import { api, fmtSigned, fmtWinPct, formatScoreboardDate, formatStatusText } from "@/lib/api";
 import type {
   InjuriesResponse,
   LeadersResponse,
@@ -73,7 +73,7 @@ export default function HomeHubPage() {
         <section className="space-y-2">
           <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-1.5">
             <h1 className="text-sm font-black uppercase tracking-wider">
-              Scoreboard {scoreboard?.game_date ? `· ${scoreboard.game_date}` : ""}
+              Scoreboard {scoreboard?.game_date ? `· ${formatScoreboardDate(scoreboard.game_date)}` : ""}
             </h1>
             <Link
               href="/games"
@@ -108,7 +108,7 @@ export default function HomeHubPage() {
                             : "text-[var(--text-muted)]"
                         }`}
                       >
-                        {g.status_text}
+                        {formatStatusText(g.status_text)}
                       </span>
                       {g.broadcast && (
                         <span

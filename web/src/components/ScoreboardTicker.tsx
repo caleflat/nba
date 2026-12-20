@@ -4,6 +4,7 @@ import React from "react";
 import Link from "next/link";
 import { useAppContext } from "./AppProvider";
 import { TeamLogo } from "./TeamLogo";
+import { formatScoreboardDate, formatStatusText } from "@/lib/api";
 
 export function ScoreboardTicker() {
   const { scoreboard, wsStatus, scoreFlash } = useAppContext();
@@ -37,7 +38,9 @@ export function ScoreboardTicker() {
             />
             NBA
           </div>
-          <div className="text-[10px] text-slate-400 num">{scoreboard.game_date}</div>
+          <div className="text-[10px] text-slate-400 num">
+            {formatScoreboardDate(scoreboard.game_date, true)}
+          </div>
         </div>
 
         <div className="flex-1 flex items-stretch overflow-x-auto ticker-scroll divide-x divide-[#262a33]">
@@ -64,7 +67,7 @@ export function ScoreboardTicker() {
                           : "text-slate-300"
                     }`}
                   >
-                    {g.status_text}
+                    {formatStatusText(g.status_text)}
                   </span>
                   {g.broadcast && g.status !== "final" && (
                     <span

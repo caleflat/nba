@@ -8,7 +8,7 @@ import { useAppContext } from "@/components/AppProvider";
 import { PlayerAvatar } from "@/components/PlayerAvatar";
 import { ShotChartSVG } from "@/components/ShotChartSVG";
 import { TeamLogo } from "@/components/TeamLogo";
-import { api, fmtPct, fmtSigned, formatGameDate } from "@/lib/api";
+import { api, fmtPct, fmtSigned, formatGameDate, formatStatusText, getTodayEtIso } from "@/lib/api";
 import type {
   InjuriesResponse,
   InjuryEntry,
@@ -448,7 +448,9 @@ export default function TeamHubPage({
                 </span>
               ) : (
                 <span className="font-bold uppercase text-[11px] text-[var(--text-muted)]">
-                  Today · {liveGame.status_text}
+                  {formatStatusText(liveGame.status_text).startsWith("Today")
+                    ? formatStatusText(liveGame.status_text)
+                    : `Today · ${formatStatusText(liveGame.status_text)}`}
                 </span>
               )}
               <span className="font-bold">
@@ -784,7 +786,7 @@ export default function TeamHubPage({
                         >
                           <div className="flex items-center gap-1.5 min-w-0">
                             <span className="num text-[10px] text-[var(--text-muted)] w-11 shrink-0">
-                              {g.game_date.slice(5)}
+                              {g.game_date === getTodayEtIso() ? "Today" : g.game_date.slice(5)}
                             </span>
                             <span className="text-[10px] text-[var(--text-muted)] w-3">
                               {isHome ? "vs" : "@"}

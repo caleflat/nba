@@ -6,7 +6,7 @@ import { ArrowLeft, RefreshCw } from "lucide-react";
 import { useAppContext } from "@/components/AppProvider";
 import { ShotChartSVG } from "@/components/ShotChartSVG";
 import { TeamLogo } from "@/components/TeamLogo";
-import { api, fmtPct, fmtSigned, formatGameDate } from "@/lib/api";
+import { api, fmtPct, fmtSigned, formatGameDate, formatStatusText, getTodayEtIso } from "@/lib/api";
 import type { BoxScoreTeam, GameDetailResponse, PbpEvent } from "@/lib/types";
 
 function BoxScoreTable({ team, color }: { team: BoxScoreTeam; color: string }) {
@@ -397,10 +397,12 @@ export default function GameDetailPage({
                     : "text-[var(--text-primary)]"
                 }`}
               >
-                {boxscore?.status_text || game.status.toUpperCase()}
+                {formatStatusText(boxscore?.status_text) || game.status.toUpperCase()}
               </div>
               <div className="text-[11px] text-[var(--text-muted)] num">
-                {formatGameDate(game.game_date)}
+                {game.game_date === getTodayEtIso()
+                  ? `Today · ${formatGameDate(game.game_date)}`
+                  : formatGameDate(game.game_date)}
               </div>
               {(game.spread || game.over_under != null) && (
                 <div className="text-[10.5px] text-[var(--text-secondary)] num font-semibold mt-0.5">

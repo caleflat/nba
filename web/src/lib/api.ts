@@ -308,6 +308,23 @@ export function fmtWinPct(val: number): string {
   return val.toFixed(3).replace(/^0/, "");
 }
 
+export function getTodayEtIso(): string {
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/New_York",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+  } catch {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, "0");
+    const d = String(now.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+}
+
 export function formatGameDate(isoDate: string): string {
   const [y, m, d] = isoDate.split("-").map(Number);
   if (!y || !m || !d) return isoDate;
@@ -319,4 +336,45 @@ export function formatGameDate(isoDate: string): string {
     year: "numeric",
     timeZone: "UTC",
   });
+}
+
+export function formatScoreboardDate(
+  isoDate: string | null | undefined,
+  compact = false
+): string {
+  if (!isoDate) return "";
+  const [y, m, d] = isoDate.split("-").map(Number);
+  if (!y || !m || !d) return isoDate;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  const shortMd = dt.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+  if (isoDate === getTodayEtIso()) {
+    return compact ? "Today" : `Today · ${shortMd}`;
+  }
+  if (compact) return shortMd;
+  return dt.toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+export function formatStatusText(statusText: string | null | undefined): string {
+  if (!statusText) return "";
+  const trimmed = statusText.trim();
+  const todayIso = getTodayEtIso();
+  if (trimmed === todayIso) return "Today";
+  const match = trimmed.match(/^(\d{1,2})\/(\d{1,2})\s*[-–·]\s*(.+)$/);
+  if (match) {
+    const todayM = Number(todayIso.slice(5, 7));
+    const todayD = Number(todayIso.slice(8, 10));
+    if (Number(match[1]) === todayM && Number(match[2]) === todayD) {
+      return `Today · ${match[3]}`;
+    }
+  }
+  return trimmed;
 }

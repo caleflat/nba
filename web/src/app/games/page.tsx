@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useAppContext } from "@/components/AppProvider";
 import { TeamLogo } from "@/components/TeamLogo";
-import { api, fmtPct, formatGameDate } from "@/lib/api";
+import { api, fmtPct, formatGameDate, formatStatusText } from "@/lib/api";
 import type { GamePrediction } from "@/lib/types";
 
 function formatDateHeading(iso: string): string {
@@ -195,7 +195,7 @@ export default function GamesPage() {
                             : "text-[var(--text-muted)]"
                         }`}
                       >
-                        {g.status_text || (g.status === "final" ? "Final" : "Scheduled")}
+                        {formatStatusText(g.status_text) || (g.status === "final" ? "Final" : "Scheduled")}
                       </span>
                       <div className="flex items-center gap-2 shrink-0">
                         {g.broadcast && (
