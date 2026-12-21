@@ -1,10 +1,20 @@
 .PHONY: setup setup-py setup-web dev dev-live api web seed ingest model test lint visits docker-up docker-down docker-build clean
 
+# On Apple Silicon Macs, prefer Homebrew's tools; elsewhere (Linux) use whatever is on PATH.
+# Override the interpreter with e.g. `make setup PYTHON=python3.13`.
+ifeq ($(shell uname -s),Darwin)
+ifneq ($(wildcard /opt/homebrew/bin),)
+export PATH := /opt/homebrew/bin:$(PATH)
+endif
+ifneq ($(wildcard /opt/homebrew/bin/python3.14),)
 PYTHON ?= /opt/homebrew/bin/python3.14
+endif
+endif
+PYTHON ?= python3
+
 VENV := python/.venv
 PIP := $(VENV)/bin/pip
 PY := $(VENV)/bin/python
-export PATH := /opt/homebrew/bin:$(PATH)
 export PYTHONPATH := $(CURDIR)/python/src
 SEASONS ?= 2022-23 2023-24 2024-25 2025-26 2026-27
 
