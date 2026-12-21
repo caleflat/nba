@@ -21,7 +21,7 @@ class Settings(BaseSettings):
 
     data_dir: Path = REPO_ROOT / "data"
     db_path: Path = REPO_ROOT / "data" / "nba.duckdb"
-    raw_dir: Path = Path("/tmp/fiveonfive_cache")
+    raw_dir: Path = REPO_ROOT / "data" / "raw"
     processed_dir: Path = REPO_ROOT / "data" / "processed"
 
     default_seasons: list[str] = ["2022-23", "2023-24", "2024-25", "2025-26", "2026-27"]

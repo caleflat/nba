@@ -3,7 +3,7 @@
 ## 1. Data Ingestion & Storage (`python/src/nba_core/pipeline/`, `db.py`)
 
 - **Live Historical Ingestion (`make ingest` / `nba-ingest`)**:
-  - Fetches 5 full NBA seasons (`2022-23` through `2026-27`) concurrently via `httpx` from NBA CDN feeds (`cdn_ingest.py`) with incremental local caching (`/tmp/fiveonfive_cache`).
+  - Fetches 5 full NBA seasons (`2022-23` through `2026-27`) concurrently via `httpx` from NBA CDN feeds (`cdn_ingest.py`) with incremental local caching (`data/raw`, override with `NBA_RAW_DIR`).
   - Syncs real player bios (birthdates, exact season ages, heights, weights) from ESPN team rosters (`player_bios.py`).
   - Loads a DuckDB star schema (`dim_teams`, `dim_players`, `fact_games`, `fact_player_season_stats`, `fact_team_season_stats`, `fact_lineups`, `fact_lineup_stints`, `fact_shots`, `fact_pbp`, `mart_team_ratings`, `mart_game_predictions`) and exports portable Parquet snapshots to `data/processed/`.
 - **Offline Seed (`make seed` / `nba-seed`)**:
