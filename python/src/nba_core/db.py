@@ -183,6 +183,24 @@ CREATE TABLE IF NOT EXISTS fact_lineup_stints (
     away_pts INTEGER NOT NULL
 );
 
+-- Shooting, turnover and rebound counts per stint, for lineup eFG% / TOV% / ORB%.
+-- NULL counts mean the game's play-by-play couldn't be used.
+CREATE TABLE IF NOT EXISTS fact_stint_counts (
+    stint_id VARCHAR PRIMARY KEY,
+    season VARCHAR NOT NULL,
+    game_id VARCHAR NOT NULL,
+    home_fgm INTEGER,
+    home_fga INTEGER,
+    home_fg3m INTEGER,
+    home_tov INTEGER,
+    home_oreb INTEGER,
+    away_fgm INTEGER,
+    away_fga INTEGER,
+    away_fg3m INTEGER,
+    away_tov INTEGER,
+    away_oreb INTEGER
+);
+
 CREATE TABLE IF NOT EXISTS mart_team_ratings (
     season VARCHAR NOT NULL,
     model_version VARCHAR NOT NULL,

@@ -393,6 +393,15 @@ def _extract_pbp_shots_and_stints(
     return shots, pbp_rows, stint_rows, lineup_segments
 
 
+def stint_count_rows(stints: list[tuple], segments: list[dict]) -> list[tuple]:
+    """Build `fact_stint_counts` rows; the parser emits a home then an away segment per stint."""
+    fields = ("fgm", "fga", "fg3m", "tov", "oreb")
+    return [
+        (stint[0], stint[1], stint[2], *(home[f] for f in fields), *(away[f] for f in fields))
+        for stint, home, away in zip(stints, segments[::2], segments[1::2], strict=True)
+    ]
+
+
 def _ingest_season_from_cdn(
     conn: duckdb.DuckDBPyConnection,
     client: httpx.Client,
@@ -865,6 +874,7 @@ def _ingest_season_from_cdn(
     _bulk_upsert("fact_lineups", lineup_rows)
     _bulk_upsert("fact_shots", all_shots)
     _bulk_upsert("fact_lineup_stints", all_stints)
+    _bulk_upsert("fact_stint_counts", stint_count_rows(all_stints, all_segments))
     if all_pbp_rows:
         for gid in recent_pbp_ids:
             conn.execute("DELETE FROM fact_pbp WHERE game_id = ?", [gid])
@@ -945,6 +955,7 @@ def run_cdn_ingestion(
                 for tbl in (
                     "fact_pbp",
                     "fact_lineup_stints",
+                    "fact_stint_counts",
                     "fact_shots",
                     "fact_lineups",
                     "fact_games",

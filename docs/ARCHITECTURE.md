@@ -5,7 +5,7 @@
 - **Live Historical Ingestion (`make ingest` / `nba-ingest`)**:
   - Fetches 5 full NBA seasons (`2022-23` through `2026-27`) concurrently via `httpx` from NBA CDN feeds (`cdn_ingest.py`) with incremental local caching (`data/raw`, override with `NBA_RAW_DIR`).
   - Syncs real player bios (birthdates, exact season ages, heights, weights) from ESPN team rosters (`player_bios.py`).
-  - Loads a DuckDB star schema (`dim_teams`, `dim_players`, `fact_games`, `fact_player_season_stats`, `fact_team_season_stats`, `fact_lineups`, `fact_lineup_stints`, `fact_shots`, `fact_pbp`, `mart_team_ratings`, `mart_game_predictions`) and exports portable Parquet snapshots to `data/processed/`.
+  - Loads a DuckDB star schema (`dim_teams`, `dim_players`, `fact_games`, `fact_player_season_stats`, `fact_team_season_stats`, `fact_lineups`, `fact_lineup_stints`, `fact_stint_counts`, `fact_shots`, `fact_pbp`, `mart_team_ratings`, `mart_game_predictions`) and exports portable Parquet snapshots to `data/processed/`.
 - **Offline Seed (`make seed` / `nba-seed`)**:
   - Generates a deterministic two-season dataset (`2025-26` + `2026-27`) with 30 teams, 300 players, 1,600+ games, lineups, shots, and PBP for instant offline development and automated tests.
 - **Team Ratings & Pregame Predictions (`models/team_and_games.py`)**:

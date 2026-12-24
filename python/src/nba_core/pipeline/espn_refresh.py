@@ -1,16 +1,21 @@
 """Incremental NBA daily refresh powered by ESPN public JSON feeds.
 
 Used automatically as a fallback when `cdn.nba.com` returns 403 Forbidden from
-cloud datacenter IPs (e.g., GitHub Actions Azure runners). Processes only newly
-finalized games (`fact_games.status != 'final'` and `game_date <= today_et`) so
-every update is strictly idempotent and preserves historical seasons intact.
+cloud datacenter IPs (e.g., GitHub Actions Azure runners). Box scores are counted
+only for newly finalized games (`fact_games.status != 'final'` and
+`game_date <= today_et`) so every update is strictly idempotent and preserves
+historical seasons intact.
+
+On-court ratings, usage, AST%/REB% and lineups are rebuilt from play-by-play (see
+`espn_advanced`). Final games still missing stints or per-stint counts are caught up
+in the same run, without counting their box scores again.
 """
 
 from __future__ import annotations
 
 import logging
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -28,9 +33,13 @@ from nba_core.api.live_nba import (
 )
 from nba_core.db import get_connection, init_schema
 from nba_core.pipeline.cdn_ingest import _classify_shot_zone
+from nba_core.pipeline.espn_advanced import AdvancedGame, apply_advanced_games, build_advanced_game
 from nba_core.pipeline.player_bios import sync_player_bios_in_db
 
 logger = logging.getLogger(__name__)
+
+# How far back to look for final games that have no stints at all
+ADVANCED_BACKFILL_DAYS = 45
 
 
 def _parse_clock_min_sec(clock_str: str) -> tuple[int, int]:
@@ -140,6 +149,17 @@ def _extract_espn_shots(
     return shot_rows
 
 
+def _fetch_espn_summary(client: httpx.Client, event_id: str) -> dict[str, Any] | None:
+    try:
+        resp = client.get(ESPN_SUMMARY_URL, params={"event": event_id})
+        if resp.status_code == 200:
+            return resp.json()
+        logger.warning("ESPN summary for event %s returned HTTP %s", event_id, resp.status_code)
+    except Exception as exc:
+        logger.warning("ESPN summary fetch failed for event %s: %s", event_id, exc)
+    return None
+
+
 def _possessions_from_box(ts: dict[str, Any]) -> float:
     fga = float(ts.get("fga") or 0)
     fta = float(ts.get("fta") or 0)
@@ -244,7 +264,7 @@ def _increment_player_season_stats(
                     fgm, fga, fg3m, fg3a, ftm, fta, plus_minus,
                     off_rating, def_rating, net_rating, usg_pct, ts_pct, efg_pct,
                     ast_pct, reb_pct, pace, pie
-                ) VALUES (?, ?, ?, ?, NULL, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 112.0, 112.0, 0.0, 0.18, ?, ?, 0.12, 0.08, 99.0, 0.08)
+                ) VALUES (?, ?, ?, ?, NULL, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?, NULL, NULL, NULL, NULL)
                 """,
                 [
                     season, pid, team_id, pos, mins,
@@ -471,7 +491,9 @@ def run_espn_incremental_refresh(
     """Incrementally ingest newly completed NBA games from ESPN public APIs into DuckDB."""
     init_schema(db_path)
     target_seasons = seasons or ["2026-27"]
-    today_et = datetime.now(ZoneInfo("America/New_York")).date().isoformat()
+    today = datetime.now(ZoneInfo("America/New_York")).date()
+    today_et = today.isoformat()
+    backfill_from = (today - timedelta(days=ADVANCED_BACKFILL_DAYS)).isoformat()
     run_id = str(uuid.uuid4())
     started_at = datetime.now(UTC).isoformat()
 
@@ -482,6 +504,9 @@ def run_espn_incremental_refresh(
         "pbp_events_added": 0,
         "shots_added": 0,
         "players_updated": 0,
+        "advanced_games": 0,
+        "advanced_players": 0,
+        "lineups": 0,
     }
 
     with get_connection(db_path, read_only=False) as conn:
@@ -510,20 +535,34 @@ def run_espn_incremental_refresh(
                 pending = conn.execute(
                     """
                     SELECT g.game_id, CAST(g.game_date AS VARCHAR), ht.abbr, awt.abbr,
-                           g.home_team_id, g.away_team_id
+                           g.home_team_id, g.away_team_id, g.status = 'final' AS already_final,
+                           EXISTS (
+                               SELECT 1 FROM fact_lineup_stints s WHERE s.game_id = g.game_id
+                           ) AS has_stints
                     FROM fact_games g
                     JOIN dim_teams ht ON ht.team_id = g.home_team_id
                     JOIN dim_teams awt ON awt.team_id = g.away_team_id
                     WHERE g.season = ?
-                      AND g.status != 'final'
                       AND g.game_date <= CAST(? AS DATE)
-                    ORDER BY g.game_date ASC
+                      AND (
+                          g.status != 'final'
+                          OR (g.game_date >= CAST(? AS DATE) AND NOT has_stints)
+                          -- Stints from before counts were stored (latest season only)
+                          OR (
+                              has_stints
+                              AND g.season = (SELECT MAX(season) FROM fact_games)
+                              AND NOT EXISTS (
+                                  SELECT 1 FROM fact_stint_counts c WHERE c.game_id = g.game_id
+                              )
+                          )
+                      )
+                    ORDER BY g.game_date ASC, g.game_id ASC
                     """,
-                    [season, today_et],
+                    [season, today_et, backfill_from],
                 ).fetchall()
 
                 if not pending:
-                    logger.info("No pending unfinalized games for %s through %s.", season, today_et)
+                    logger.info("No pending games for %s through %s.", season, today_et)
                     continue
 
                 by_date: dict[str, list[tuple]] = {}
@@ -531,6 +570,8 @@ def run_espn_incremental_refresh(
                     by_date.setdefault(str(row[1]), []).append(row)
 
                 game_team_deltas: dict[int, list[tuple[float, float, float]]] = {}
+                advanced_games: list[AdvancedGame] = []
+                unusable_ids: list[str] = []
 
                 for g_date, date_games in sorted(by_date.items()):
                     try:
@@ -559,18 +600,21 @@ def run_espn_incremental_refresh(
                         aab = _norm_abbr((ac.get("team") or {}).get("abbreviation", ""))
                         espn_finals[(hab, aab)] = str(ev.get("id") or "")
 
-                    for gid, _, h_abbr, a_abbr, h_tid, a_tid in date_games:
+                    for gid, _, h_abbr, a_abbr, h_tid, a_tid, already_final, has_stints in date_games:
                         espn_eid = espn_finals.get((str(h_abbr), str(a_abbr)))
                         if not espn_eid:
                             continue
 
+                        sm_raw = _fetch_espn_summary(client, espn_eid)
+                        if not sm_raw:
+                            continue
                         box = _fetch_espn_boxscore(
                             game_id=str(gid),
                             game_date=g_date,
                             home_abbr=str(h_abbr),
                             away_abbr=str(a_abbr),
                             player_id_by_norm_name=player_id_by_norm,
-                            timeout=10.0,
+                            raw_summary=sm_raw,
                         )
                         if not box or box.get("status") != "final":
                             continue
@@ -578,6 +622,32 @@ def run_espn_incremental_refresh(
                         h_score = int(box["home"]["score"])
                         a_score = int(box["away"]["score"])
                         if h_score <= 0 and a_score <= 0:
+                            continue
+
+                        # Stints feed ratings, usage and lineups, applied once per season below
+                        try:
+                            adv = build_advanced_game(
+                                sm_raw,
+                                box,
+                                season=season,
+                                game_id=str(gid),
+                                game_date=g_date,
+                                home_team_id=int(h_tid),
+                                away_team_id=int(a_tid),
+                                team_id_by_abbr=team_id_by_abbr,
+                                player_id_by_norm=player_id_by_norm,
+                            )
+                        except Exception as exc:
+                            logger.warning("ESPN stint parsing failed for %s: %s", gid, exc)
+                            adv = None
+                        if adv:
+                            # Usage, AST% and REB% already cover games that had stints
+                            adv.rates_counted = bool(has_stints)
+                            advanced_games.append(adv)
+                        elif has_stints:
+                            unusable_ids.append(str(gid))
+
+                        if already_final:
                             continue
 
                         # 1. Mark game final with scores
@@ -616,34 +686,31 @@ def run_espn_incremental_refresh(
 
                         # 3. Extract & store shot coordinates from ESPN summary
                         try:
-                            sm_resp = client.get(ESPN_SUMMARY_URL, params={"event": espn_eid})
-                            if sm_resp.status_code == 200:
-                                sm_raw = sm_resp.json()
-                                ath_names: dict[str, str] = {}
-                                for p_blk in (sm_raw.get("boxscore") or {}).get("players") or []:
-                                    for st_blk in p_blk.get("statistics") or []:
-                                        for a_row in st_blk.get("athletes") or []:
-                                            ao = a_row.get("athlete") or {}
-                                            if ao.get("id") and ao.get("displayName"):
-                                                ath_names[str(ao["id"])] = str(ao["displayName"])
-                                shot_rows = _extract_espn_shots(
-                                    sm_raw,
-                                    season=season,
-                                    game_id=str(gid),
-                                    game_date=g_date,
-                                    team_id_by_abbr=team_id_by_abbr,
-                                    player_id_by_norm=player_id_by_norm,
-                                    espn_ath_name_by_id=ath_names,
+                            ath_names: dict[str, str] = {}
+                            for p_blk in (sm_raw.get("boxscore") or {}).get("players") or []:
+                                for st_blk in p_blk.get("statistics") or []:
+                                    for a_row in st_blk.get("athletes") or []:
+                                        ao = a_row.get("athlete") or {}
+                                        if ao.get("id") and ao.get("displayName"):
+                                            ath_names[str(ao["id"])] = str(ao["displayName"])
+                            shot_rows = _extract_espn_shots(
+                                sm_raw,
+                                season=season,
+                                game_id=str(gid),
+                                game_date=g_date,
+                                team_id_by_abbr=team_id_by_abbr,
+                                player_id_by_norm=player_id_by_norm,
+                                espn_ath_name_by_id=ath_names,
+                            )
+                            if shot_rows:
+                                conn.execute("DELETE FROM fact_shots WHERE game_id = ?", [str(gid)])
+                                conn.executemany(
+                                    "INSERT OR REPLACE INTO fact_shots VALUES ("
+                                    + ",".join(["?"] * 20)
+                                    + ")",
+                                    shot_rows,
                                 )
-                                if shot_rows:
-                                    conn.execute("DELETE FROM fact_shots WHERE game_id = ?", [str(gid)])
-                                    conn.executemany(
-                                        "INSERT OR REPLACE INTO fact_shots VALUES ("
-                                        + ",".join(["?"] * 20)
-                                        + ")",
-                                        shot_rows,
-                                    )
-                                    summary["shots_added"] += len(shot_rows)
+                                summary["shots_added"] += len(shot_rows)
                         except Exception as exc:
                             logger.debug("ESPN shots extraction skipped for %s: %s", gid, exc)
 
@@ -668,6 +735,14 @@ def run_espn_incremental_refresh(
                 _recompute_team_season_standings(
                     conn, season=season, game_team_deltas=game_team_deltas
                 )
+
+                # Bring on-court ratings, usage, AST%/REB% and lineups up to date
+                adv_counts = apply_advanced_games(
+                    conn, season=season, games=advanced_games, unusable_ids=unusable_ids
+                )
+                summary["advanced_games"] += len(advanced_games)
+                summary["advanced_players"] += adv_counts["players"]
+                summary["lineups"] += adv_counts["lineups"]
 
         # Keep player bios/ages up to date via ESPN rosters
         try:

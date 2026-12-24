@@ -403,16 +403,10 @@ def fetch_live_scoreboard(
     return None
 
 
-def _fetch_espn_boxscore(
-    *,
-    game_id: str,
-    game_date: str,
-    home_abbr: str,
-    away_abbr: str,
-    player_id_by_norm_name: dict[str, int] | None = None,
-    timeout: float = 6.0,
+def _fetch_espn_game_summary(
+    *, game_date: str, home_abbr: str, away_abbr: str, timeout: float
 ) -> dict[str, Any] | None:
-    """Resolve an NBA game by (date, home, away) on ESPN and parse its full boxscore + linescore."""
+    """Find a game on ESPN's scoreboard by (date, home, away) and fetch its raw summary."""
     sb = _fetch_espn_scoreboard(date_iso=game_date, timeout=timeout)
     if not sb or not sb["games"]:
         return None
@@ -434,9 +428,32 @@ def _fetch_espn_boxscore(
             resp = client.get(ESPN_SUMMARY_URL, params={"event": espn_id})
             if resp.status_code != 200:
                 return None
-            raw = resp.json()
+            return resp.json()
     except Exception as exc:
         logger.debug("ESPN summary fetch failed for %s: %s", espn_id, exc)
+        return None
+
+
+def _fetch_espn_boxscore(
+    *,
+    game_id: str,
+    game_date: str,
+    home_abbr: str,
+    away_abbr: str,
+    player_id_by_norm_name: dict[str, int] | None = None,
+    timeout: float = 6.0,
+    raw_summary: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """Resolve an NBA game by (date, home, away) on ESPN and parse its full boxscore + linescore.
+
+    Pass `raw_summary` to parse an ESPN summary that has already been fetched.
+    """
+    raw = raw_summary
+    if raw is None:
+        raw = _fetch_espn_game_summary(
+            game_date=game_date, home_abbr=home_abbr, away_abbr=away_abbr, timeout=timeout
+        )
+    if not raw:
         return None
 
     header = raw.get("header") or {}
