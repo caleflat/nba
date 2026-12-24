@@ -635,7 +635,9 @@ def test_s3_sync_etag_caching_atomic_swap_and_error_fallback(
     monkeypatch.setenv("NBA_S3_KEY", "nba.duckdb")
     monkeypatch.setitem(__import__("sys").modules, "boto3", _FakeBoto3)
     monkeypatch.setattr(s3_sync, "_last_etag", None)
-    monkeypatch.setattr(s3_sync, "_last_check_ts", 0.0)
+    monkeypatch.setattr(s3_sync, "_last_check_ts", None)
+    # Simulate a freshly booted CI/Lambda container where monotonic clock < 900s
+    monkeypatch.setattr(s3_sync.time, "monotonic", lambda: 15.0)
 
     # 1. Initial download writes target atomically (no leftover temp file)
     s3_sync.ensure_s3_db_synced(target)
@@ -644,25 +646,25 @@ def test_s3_sync_etag_caching_atomic_swap_and_error_fallback(
     assert len(downloads) == 1
 
     # 2. Same ETag after check interval expires skips download
-    monkeypatch.setattr(s3_sync, "_last_check_ts", 0.0)
+    monkeypatch.setattr(s3_sync, "_last_check_ts", None)
     s3_sync.ensure_s3_db_synced(target)
     assert len(downloads) == 1
 
     # 3. New ETag triggers atomic update
     state["etag"] = '"v2"'
-    monkeypatch.setattr(s3_sync, "_last_check_ts", 0.0)
+    monkeypatch.setattr(s3_sync, "_last_check_ts", None)
     s3_sync.ensure_s3_db_synced(target)
     assert target.read_bytes() == b'db-"v2"'
     assert len(downloads) == 2
 
     # 4. S3 failure with existing local DB degrades gracefully
     state["fail"] = True
-    monkeypatch.setattr(s3_sync, "_last_check_ts", 0.0)
+    monkeypatch.setattr(s3_sync, "_last_check_ts", None)
     s3_sync.ensure_s3_db_synced(target)
     assert target.read_bytes() == b'db-"v2"'
 
     # 5. S3 failure with NO local DB raises
     missing = tmp_path / "missing.duckdb"
-    monkeypatch.setattr(s3_sync, "_last_check_ts", 0.0)
+    monkeypatch.setattr(s3_sync, "_last_check_ts", None)
     with pytest.raises(RuntimeError, match="S3 unavailable"):
         s3_sync.ensure_s3_db_synced(missing)

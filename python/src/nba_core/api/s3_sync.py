@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 _lock = threading.Lock()
 _last_etag: str | None = None
-_last_check_ts: float = 0.0
+_last_check_ts: float | None = None
 _CHECK_INTERVAL_SEC = 900.0  # Check S3 ETag at most once every 15 min on warm Lambda
 
 
@@ -25,12 +25,20 @@ def ensure_s3_db_synced(target_path: Path) -> None:
     key = os.getenv("NBA_S3_KEY", "nba.duckdb").strip() or "nba.duckdb"
     now = time.monotonic()
 
-    if target_path.exists() and (now - _last_check_ts) < _CHECK_INTERVAL_SEC:
+    if (
+        target_path.exists()
+        and _last_check_ts is not None
+        and (now - _last_check_ts) < _CHECK_INTERVAL_SEC
+    ):
         return
 
     with _lock:
         now = time.monotonic()
-        if target_path.exists() and (now - _last_check_ts) < _CHECK_INTERVAL_SEC:
+        if (
+            target_path.exists()
+            and _last_check_ts is not None
+            and (now - _last_check_ts) < _CHECK_INTERVAL_SEC
+        ):
             return
         try:
             import boto3  # type: ignore[import-not-found]
