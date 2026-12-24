@@ -1029,23 +1029,25 @@ function StatsContent() {
           <div className="p-4 text-xs text-rose-600">{error}</div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-[12px]">
+            <table className="w-full border-separate border-spacing-0 text-left text-[12px]">
               <thead>
-                <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[10px] font-bold uppercase text-[var(--text-muted)]">
-                  <th className="px-2 py-1.5 w-8">Rk</th>
-                  <th className="px-2 py-1.5 sticky left-0 z-10 bg-[var(--bg-subtle)] border-r border-[var(--border-subtle)]/70 sm:border-r-0">
+                <tr className="bg-[var(--bg-subtle)] text-[10px] font-bold uppercase text-[var(--text-muted)]">
+                  <th className="hidden sm:table-cell px-2 py-1.5 w-8 border-b border-[var(--border-subtle)]">
+                    Rk
+                  </th>
+                  <th className="px-2 py-1.5 sticky left-0 z-10 bg-[var(--bg-subtle)] border-b border-[var(--border-subtle)] border-r border-r-[var(--border-subtle)]/70 sm:border-r-0">
                     Player
                   </th>
-                  <th className="px-1.5 py-1.5">Pos</th>
+                  <th className="px-1.5 py-1.5 border-b border-[var(--border-subtle)]">Pos</th>
                   <th
                     onClick={() => toggleSort({ key: "age", label: "Age", defaultDir: "asc" })}
-                    className={`px-1.5 py-1.5 cursor-pointer select-none hover:text-[var(--text-primary)] ${
+                    className={`px-1.5 py-1.5 border-b border-[var(--border-subtle)] cursor-pointer select-none hover:text-[var(--text-primary)] ${
                       sortBy === "age" ? "text-[var(--text-primary)] underline" : ""
                     }`}
                   >
                     Age
                   </th>
-                  <th className="px-1.5 py-1.5">Tm</th>
+                  <th className="px-1.5 py-1.5 border-b border-[var(--border-subtle)]">Tm</th>
                   {columns.map((col) => {
                     const active = sortBy === col.key;
                     return (
@@ -1053,7 +1055,7 @@ function StatsContent() {
                         key={col.key}
                         title={col.title}
                         onClick={() => toggleSort(col)}
-                        className={`px-1.5 py-1.5 text-right cursor-pointer select-none whitespace-nowrap hover:text-[var(--text-primary)] ${
+                        className={`px-1.5 py-1.5 text-right border-b border-[var(--border-subtle)] cursor-pointer select-none whitespace-nowrap hover:text-[var(--text-primary)] ${
                           active ? "text-[var(--text-primary)] underline" : ""
                         }`}
                       >
@@ -1071,7 +1073,7 @@ function StatsContent() {
                   })}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--border-subtle)]/60 num">
+              <tbody className="num [&>tr>td]:border-b [&>tr>td]:border-[var(--border-subtle)]/60">
                 {loading ? (
                   <tr>
                     <td
@@ -1096,8 +1098,13 @@ function StatsContent() {
                       key={p.player_id}
                       className="group even:bg-[var(--bg-zebra)] hover:bg-[var(--bg-subtle)]/70"
                     >
-                      <td className="px-2 py-1 text-[11px] text-[var(--text-muted)]">{p.rank}</td>
-                      <td className="px-2 py-1 whitespace-nowrap sticky left-0 z-10 bg-[var(--bg-surface)] group-even:bg-[var(--bg-zebra)] group-hover:bg-[var(--bg-subtle)] border-r border-[var(--border-subtle)]/70 sm:border-r-0 max-w-[132px] sm:max-w-none truncate">
+                      <td className="hidden sm:table-cell px-2 py-1 text-[11px] text-[var(--text-muted)]">
+                        {p.rank}
+                      </td>
+                      <td className="px-2 py-1 whitespace-nowrap sticky left-0 z-10 bg-[var(--bg-surface)] group-even:bg-[var(--bg-zebra)] group-hover:bg-[var(--bg-subtle)] border-r border-r-[var(--border-subtle)]/70 sm:border-r-0 max-w-[144px] sm:max-w-none truncate">
+                        <span className="sm:hidden inline-block w-5 text-[10px] text-[var(--text-muted)]">
+                          {p.rank}
+                        </span>
                         <Link
                           href={`/players/${p.player_id}`}
                           className="font-semibold text-[var(--accent)] hover:underline"

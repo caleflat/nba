@@ -291,6 +291,7 @@ export default function HomeHubPage() {
           </div>
         </div>
 
+        <div className="overflow-x-auto">
         <table className="w-full text-left border-collapse text-[12px]">
           <thead>
             <tr className="border-b border-[var(--border-subtle)] text-[10px] font-bold uppercase text-[var(--text-muted)]">
@@ -316,7 +317,7 @@ export default function HomeHubPage() {
                 }`}
               >
                 <td className="px-2 py-1 text-[11px] text-[var(--text-muted)]">{t.seed}</td>
-                <td className="px-1.5 py-1">
+                <td className="px-1.5 py-1 whitespace-nowrap">
                   <Link
                     href={`/teams/${t.abbr}`}
                     className="flex items-center gap-1.5 font-semibold text-[var(--accent)] hover:underline"
@@ -344,6 +345,7 @@ export default function HomeHubPage() {
             ))}
           </tbody>
         </table>
+        </div>
 
         <div className="px-3 py-1.5 border-t border-[var(--border-subtle)] bg-[var(--bg-subtle)] flex items-center justify-between text-[11px]">
           <span className="text-[var(--text-muted)]">1–6 Playoffs · 7–10 Play-In</span>

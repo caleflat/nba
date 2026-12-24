@@ -90,10 +90,10 @@ function BoxScoreTable({ team, color }: { team: BoxScoreTeam; color: string }) {
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-left text-[12px]">
+        <table className="w-full border-separate border-spacing-0 text-left text-[12px]">
           <thead>
-            <tr className="border-b border-[var(--border-subtle)] text-[10px] font-bold uppercase text-[var(--text-muted)] bg-[var(--bg-surface)]">
-              <th className="px-2 py-1.5 sticky left-0 z-10 bg-[var(--bg-surface)] border-r border-[var(--border-subtle)]/70 sm:border-r-0">
+            <tr className="text-[10px] font-bold uppercase text-[var(--text-muted)] bg-[var(--bg-surface)] [&>th]:border-b [&>th]:border-[var(--border-subtle)]">
+              <th className="px-2 py-1.5 sticky left-0 z-10 bg-[var(--bg-surface)] border-r border-r-[var(--border-subtle)]/70 sm:border-r-0">
                 Player
               </th>
               <th className="px-1.5 py-1.5 text-right">MP</th>
@@ -111,7 +111,7 @@ function BoxScoreTable({ team, color }: { team: BoxScoreTeam; color: string }) {
               <th className="px-2 py-1.5 text-right">+/-</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[var(--border-subtle)]/60">
+          <tbody className="[&>tr>td]:border-b [&>tr>td]:border-[var(--border-subtle)]/60">
             {starters.length > 0 && renderGroup("Starters", starters)}
             {bench.length > 0 && renderGroup("Reserves", bench)}
             <tr className="bg-[var(--bg-subtle)] font-bold border-t border-[var(--border-strong)]">
@@ -832,7 +832,7 @@ export default function GameDetailPage({
                     <th className="px-2 py-1 text-right">Score</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[var(--border-subtle)]/60">
+                <tbody className="[&>tr>td]:border-b [&>tr>td]:border-[var(--border-subtle)]/60">
                   {visiblePbp.map((ev) => {
                     const isNew = newEventNums.has(ev.event_num);
                     return (

@@ -11,72 +11,78 @@ import type { StandingRow, StandingsResponse } from "@/lib/types";
 function ConferenceTable({ title, rows }: { title: string; rows: StandingRow[] }) {
   return (
     <div className="border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-      <div className="px-3 py-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] flex items-center justify-between">
+      <div className="px-3 py-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] flex flex-wrap items-center justify-between gap-1">
         <h2 className="text-xs font-bold uppercase tracking-wider">{title}</h2>
         <span className="text-[10px] text-[var(--text-muted)]">
-          Solid line: Top 6 Playoffs · Dashed: 7–10 Play-In
+          Solid: Top 6 Playoffs · Dashed: 7–10 Play-In
         </span>
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-left text-[12px]">
+        <table className="w-full border-separate border-spacing-0 text-left text-[12px]">
           <thead>
-            <tr className="border-b border-[var(--border-subtle)] text-[10px] font-bold uppercase text-[var(--text-muted)]">
-              <th className="px-2 py-1.5 w-7">#</th>
-              <th className="px-2 py-1.5 sticky left-0 z-10 bg-[var(--bg-surface)] border-r border-[var(--border-subtle)]/70 sm:border-r-0">
+            <tr className="text-[10px] font-bold uppercase text-[var(--text-muted)]">
+              <th className="hidden sm:table-cell px-2 py-1.5 w-7 border-b border-[var(--border-subtle)]">#</th>
+              <th className="px-2 py-1.5 sticky left-0 z-10 bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] border-r border-r-[var(--border-subtle)]/70 sm:border-r-0">
                 Team
               </th>
-              <th className="px-2 py-1.5 text-right">W</th>
-              <th className="px-2 py-1.5 text-right">L</th>
-              <th className="px-2 py-1.5 text-right">W/L%</th>
-              <th className="px-2 py-1.5 text-right">GB</th>
-              <th className="px-2 py-1.5 text-right">Home</th>
-              <th className="px-2 py-1.5 text-right">Away</th>
-              <th className="px-2 py-1.5 text-right">Conf</th>
-              <th className="px-2 py-1.5 text-right">PS/G</th>
-              <th className="px-2 py-1.5 text-right">PA/G</th>
-              <th className="px-2 py-1.5 text-right">DIFF</th>
-              <th className="px-2 py-1.5 text-right">ORtg</th>
-              <th className="px-2 py-1.5 text-right">DRtg</th>
-              <th className="px-2 py-1.5 text-right">Net</th>
-              <th className="px-2 py-1.5 text-right">STRK</th>
-              <th className="px-2.5 py-1.5 text-right">L10</th>
+              <th className="px-2 py-1.5 text-right border-b border-[var(--border-subtle)]">W</th>
+              <th className="px-2 py-1.5 text-right border-b border-[var(--border-subtle)]">L</th>
+              <th className="px-2 py-1.5 text-right border-b border-[var(--border-subtle)]">W/L%</th>
+              <th className="px-2 py-1.5 text-right border-b border-[var(--border-subtle)]">GB</th>
+              <th className="px-2 py-1.5 text-right border-b border-[var(--border-subtle)]">Home</th>
+              <th className="px-2 py-1.5 text-right border-b border-[var(--border-subtle)]">Away</th>
+              <th className="px-2 py-1.5 text-right border-b border-[var(--border-subtle)]">Conf</th>
+              <th className="px-2 py-1.5 text-right border-b border-[var(--border-subtle)]">PS/G</th>
+              <th className="px-2 py-1.5 text-right border-b border-[var(--border-subtle)]">PA/G</th>
+              <th className="px-2 py-1.5 text-right border-b border-[var(--border-subtle)]">DIFF</th>
+              <th className="px-2 py-1.5 text-right border-b border-[var(--border-subtle)]">ORtg</th>
+              <th className="px-2 py-1.5 text-right border-b border-[var(--border-subtle)]">DRtg</th>
+              <th className="px-2 py-1.5 text-right border-b border-[var(--border-subtle)]">Net</th>
+              <th className="px-2 py-1.5 text-right border-b border-[var(--border-subtle)]">STRK</th>
+              <th className="px-2.5 py-1.5 text-right border-b border-[var(--border-subtle)]">L10</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[var(--border-subtle)]/60 num">
-            {rows.map((t) => (
+          <tbody className="num">
+            {rows.map((t) => {
+              const rowBorder =
+                t.seed === 6
+                  ? "border-b-2 border-b-[var(--border-strong)]"
+                  : t.seed === 10
+                    ? "border-b-2 border-b-dashed border-b-[var(--border-strong)]"
+                    : "border-b border-b-[var(--border-subtle)]/60";
+              return (
               <tr
                 key={t.team_id}
-                className={`group even:bg-[var(--bg-zebra)] hover:bg-[var(--bg-subtle)]/70 ${
-                  t.seed === 6
-                    ? "border-b-2 border-b-[var(--border-strong)]"
-                    : t.seed === 10
-                      ? "border-b-2 border-b-dashed border-b-[var(--border-strong)]"
-                      : ""
-                }`}
+                className="group even:bg-[var(--bg-zebra)] hover:bg-[var(--bg-subtle)]/70"
               >
-                <td className="px-2 py-1.5 text-[11px] text-[var(--text-muted)]">{t.seed}</td>
-                <td className="px-2 py-1.5 whitespace-nowrap sticky left-0 z-10 bg-[var(--bg-surface)] group-even:bg-[var(--bg-zebra)] group-hover:bg-[var(--bg-subtle)] border-r border-[var(--border-subtle)]/70 sm:border-r-0">
+                <td className={`hidden sm:table-cell px-2 py-1.5 text-[11px] text-[var(--text-muted)] ${rowBorder}`}>
+                  {t.seed}
+                </td>
+                <td className={`px-2 py-1.5 whitespace-nowrap sticky left-0 z-10 bg-[var(--bg-surface)] group-even:bg-[var(--bg-zebra)] group-hover:bg-[var(--bg-subtle)] border-r border-r-[var(--border-subtle)]/70 sm:border-r-0 ${rowBorder}`}>
                   <Link
                     href={`/teams/${t.abbr}`}
                     className="flex items-center gap-1.5 sm:gap-2 font-semibold text-[var(--accent)] hover:underline"
                   >
+                    <span className="sm:hidden text-[10px] text-[var(--text-muted)] w-4 shrink-0">
+                      {t.seed}
+                    </span>
                     <TeamLogo abbr={t.abbr} name={t.name} color={t.primary_color} size={18} />
                     <span className="hidden sm:inline">{t.name}</span>
                     <span className="sm:hidden font-bold">{t.abbr}</span>
                   </Link>
                 </td>
-                <td className="px-2 py-1.5 text-right font-bold">{t.wins}</td>
-                <td className="px-2 py-1.5 text-right">{t.losses}</td>
-                <td className="px-2 py-1.5 text-right font-semibold">{fmtWinPct(t.win_pct)}</td>
-                <td className="px-2 py-1.5 text-right text-[var(--text-muted)]">{t.gb}</td>
-                <td className="px-2 py-1.5 text-right text-[var(--text-secondary)]">{t.home_record}</td>
-                <td className="px-2 py-1.5 text-right text-[var(--text-secondary)]">{t.away_record}</td>
-                <td className="px-2 py-1.5 text-right text-[var(--text-secondary)]">{t.conf_record}</td>
-                <td className="px-2 py-1.5 text-right">{t.ppg.toFixed(1)}</td>
-                <td className="px-2 py-1.5 text-right">{t.oppg.toFixed(1)}</td>
+                <td className={`px-2 py-1.5 text-right font-bold ${rowBorder}`}>{t.wins}</td>
+                <td className={`px-2 py-1.5 text-right ${rowBorder}`}>{t.losses}</td>
+                <td className={`px-2 py-1.5 text-right font-semibold ${rowBorder}`}>{fmtWinPct(t.win_pct)}</td>
+                <td className={`px-2 py-1.5 text-right text-[var(--text-muted)] ${rowBorder}`}>{t.gb}</td>
+                <td className={`px-2 py-1.5 text-right text-[var(--text-secondary)] whitespace-nowrap ${rowBorder}`}>{t.home_record}</td>
+                <td className={`px-2 py-1.5 text-right text-[var(--text-secondary)] whitespace-nowrap ${rowBorder}`}>{t.away_record}</td>
+                <td className={`px-2 py-1.5 text-right text-[var(--text-secondary)] whitespace-nowrap ${rowBorder}`}>{t.conf_record}</td>
+                <td className={`px-2 py-1.5 text-right ${rowBorder}`}>{t.ppg.toFixed(1)}</td>
+                <td className={`px-2 py-1.5 text-right ${rowBorder}`}>{t.oppg.toFixed(1)}</td>
                 <td
-                  className={`px-2 py-1.5 text-right font-bold ${
+                  className={`px-2 py-1.5 text-right font-bold ${rowBorder} ${
                     t.diff > 0
                       ? "text-emerald-700 dark:text-emerald-400"
                       : t.diff < 0
@@ -86,10 +92,10 @@ function ConferenceTable({ title, rows }: { title: string; rows: StandingRow[] }
                 >
                   {fmtSigned(t.diff)}
                 </td>
-                <td className="px-2 py-1.5 text-right text-[var(--text-secondary)]">{t.off_rtg.toFixed(1)}</td>
-                <td className="px-2 py-1.5 text-right text-[var(--text-secondary)]">{t.def_rtg.toFixed(1)}</td>
+                <td className={`px-2 py-1.5 text-right text-[var(--text-secondary)] ${rowBorder}`}>{t.off_rtg.toFixed(1)}</td>
+                <td className={`px-2 py-1.5 text-right text-[var(--text-secondary)] ${rowBorder}`}>{t.def_rtg.toFixed(1)}</td>
                 <td
-                  className={`px-2 py-1.5 text-right font-semibold ${
+                  className={`px-2 py-1.5 text-right font-semibold ${rowBorder} ${
                     t.net_rtg > 0
                       ? "text-emerald-700 dark:text-emerald-400"
                       : "text-rose-700 dark:text-rose-400"
@@ -97,10 +103,11 @@ function ConferenceTable({ title, rows }: { title: string; rows: StandingRow[] }
                 >
                   {fmtSigned(t.net_rtg)}
                 </td>
-                <td className="px-2 py-1.5 text-right">{t.streak}</td>
-                <td className="px-2.5 py-1.5 text-right text-[var(--text-secondary)]">{t.last_10}</td>
+                <td className={`px-2 py-1.5 text-right whitespace-nowrap ${rowBorder}`}>{t.streak}</td>
+                <td className={`px-2.5 py-1.5 text-right text-[var(--text-secondary)] whitespace-nowrap ${rowBorder}`}>{t.last_10}</td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>

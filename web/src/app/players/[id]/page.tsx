@@ -193,23 +193,24 @@ export default function PlayerProfilePage({
           <div className="overflow-x-auto w-full lg:w-auto shrink-0">
             <table className="w-full lg:w-auto border border-[var(--border-subtle)] text-center text-xs border-collapse">
             <thead>
-              <tr className="bg-[var(--bg-subtle)] border-b border-[var(--border-subtle)] text-[10px] font-bold uppercase text-[var(--text-muted)]">
-                <th className="px-3 py-1">PTS</th>
-                <th className="px-3 py-1">TRB</th>
-                <th className="px-3 py-1">AST</th>
-                <th className="px-3 py-1">TS%</th>
-                <th className="px-3 py-1" title="On-court Defensive Rating (lower is better)">
+              <tr className="bg-[var(--bg-subtle)] border-b border-[var(--border-subtle)] text-[10px] font-bold uppercase text-[var(--text-muted)] whitespace-nowrap">
+                <th className="px-2 sm:px-3 py-1">PTS</th>
+                <th className="px-2 sm:px-3 py-1">TRB</th>
+                <th className="px-2 sm:px-3 py-1">AST</th>
+                <th className="px-2 sm:px-3 py-1">TS%</th>
+                <th className="px-2 sm:px-3 py-1" title="On-court Defensive Rating (lower is better)">
                   DRtg
                 </th>
                 <th
-                  className="px-3 py-1"
+                  className="px-2 sm:px-3 py-1"
                   title="Team DRtg ON minus OFF from PBP stints (negative is better)"
                 >
-                  Def On/Off
+                  <span className="hidden sm:inline">Def On/Off</span>
+                  <span className="sm:hidden">On/Off</span>
                 </th>
               </tr>
             </thead>
-            <tbody className="num font-black text-sm">
+            <tbody className="num font-black text-xs sm:text-sm [&>tr>td]:px-2 sm:[&>tr>td]:px-3">
               <tr>
                 <td
                   className="px-3 py-1.5"
