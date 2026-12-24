@@ -30,6 +30,7 @@ from nba_core.api.schemas import (
     GameDetailResponse,
     GamePredictionOut,
     GamesResponse,
+    HomeResponse,
     InjuriesResponse,
     InjuryEntryOut,
     LeaderCategoryOut,
@@ -256,6 +257,197 @@ ALLOWED_LINEUP_SORTS = {
     "efg_pct": "l.efg_pct",
     "plus_minus": "l.plus_minus",
 }
+
+
+_DAILY_CACHE_CONTROL = "public, max-age=60, s-maxage=300, stale-while-revalidate=3600"
+
+
+def _compute_meta(conn: duckdb.DuckDBPyConnection) -> MetaResponse:
+    seasons = [
+        str(r[0])
+        for r in conn.execute(
+            "SELECT DISTINCT season FROM fact_team_season_stats ORDER BY season DESC"
+        ).fetchall()
+    ]
+    run_row = conn.execute(
+        """
+        SELECT source, CAST(finished_at AS VARCHAR)
+        FROM meta_pipeline_runs
+        ORDER BY started_at DESC
+        LIMIT 1
+        """
+    ).fetchone()
+    team_rows = conn.execute(
+        """
+        SELECT team_id, abbr, name, city, nickname, conference, division, primary_color, secondary_color
+        FROM dim_teams
+        ORDER BY abbr
+        """
+    ).fetchall()
+    return MetaResponse(
+        seasons=seasons or settings.default_seasons,
+        current_season=seasons[0] if seasons else settings.current_season,
+        data_source=str(run_row[0]) if run_row else "unknown",
+        last_updated=str(run_row[1]) if run_row and run_row[1] else None,
+        teams=[
+            TeamMetaOut(
+                team_id=int(r[0]),
+                abbr=str(r[1]),
+                name=str(r[2]),
+                city=str(r[3]),
+                nickname=str(r[4]),
+                conference=str(r[5]),
+                division=str(r[6]),
+                primary_color=str(r[7]),
+                secondary_color=str(r[8]),
+            )
+            for r in team_rows
+        ],
+    )
+
+
+def _compute_leaders(conn: duckdb.DuckDBPyConnection, season: str) -> LeadersResponse:
+    max_gp_row = conn.execute(
+        "SELECT COALESCE(MAX(gp), 20) FROM fact_team_season_stats WHERE season = ?",
+        [season],
+    ).fetchone()
+    max_team_gp = int(max_gp_row[0]) if max_gp_row else 20
+    min_gp = max(3, int(round(max_team_gp * 0.55)))
+
+    rows = conn.execute(
+        """
+        SELECT
+            s.player_id, p.full_name, t.abbr, t.primary_color,
+            COALESCE(s.position, p.position, 'G-F'),
+            s.gp, s.minutes, s.pts, s.reb, s.ast, s.stl, s.blk,
+            s.fgm, s.fga, s.fg3m, s.fg3a, s.ftm, s.fta,
+            COALESCE(s.ts_pct, 0.0)
+        FROM fact_player_season_stats s
+        JOIN dim_players p ON p.player_id = s.player_id
+        JOIN dim_teams t ON t.team_id = s.team_id
+        WHERE s.season = ? AND s.gp >= ?
+        """,
+        [season, min_gp],
+    ).fetchall()
+
+    # Fallback if min_gp is too strict for small sample
+    if len(rows) < 5:
+        min_gp = 1
+        rows = conn.execute(
+            """
+            SELECT
+                s.player_id, p.full_name, t.abbr, t.primary_color,
+                COALESCE(s.position, p.position, 'G-F'),
+                s.gp, s.minutes, s.pts, s.reb, s.ast, s.stl, s.blk,
+                s.fgm, s.fga, s.fg3m, s.fg3a, s.ftm, s.fta,
+                COALESCE(s.ts_pct, 0.0)
+            FROM fact_player_season_stats s
+            JOIN dim_players p ON p.player_id = s.player_id
+            JOIN dim_teams t ON t.team_id = s.team_id
+            WHERE s.season = ? AND s.gp >= 1
+            """,
+            [season],
+        ).fetchall()
+
+    parsed = []
+    for r in rows:
+        gp = max(1, int(r[5]))
+        fgm, fga = float(r[12]), float(r[13])
+        fg3m, fg3a = float(r[14]), float(r[15])
+        pts = float(r[7])
+        parsed.append(
+            {
+                "player_id": int(r[0]),
+                "full_name": str(r[1]),
+                "team_abbr": str(r[2]),
+                "team_color": str(r[3]),
+                "position": str(r[4]),
+                "gp": gp,
+                "ppg": pts / gp,
+                "rpg": float(r[8]) / gp,
+                "apg": float(r[9]) / gp,
+                "spg": float(r[10]) / gp,
+                "bpg": float(r[11]) / gp,
+                "fg3m_pg": fg3m / gp,
+                "fga_pg": fga / gp,
+                "fg_pct": fgm / fga if fga > 0 else 0.0,
+                "fg3_pct": fg3m / fg3a if fg3a > 0 else 0.0,
+                "ts_pct": float(r[18]),
+            }
+        )
+
+    def _top(items: list[dict], key: str, fmt_fn, sec_fn) -> list[LeaderEntryOut]:
+        ordered = sorted(items, key=lambda x: (-x[key], -x["gp"]))[:5]
+        return [
+            LeaderEntryOut(
+                rank=i,
+                player_id=x["player_id"],
+                full_name=x["full_name"],
+                team_abbr=x["team_abbr"],
+                team_color=x["team_color"],
+                position=x["position"],
+                gp=x["gp"],
+                value=round(x[key], 4),
+                display_value=fmt_fn(x[key]),
+                secondary=sec_fn(x),
+            )
+            for i, x in enumerate(ordered, start=1)
+        ]
+
+    fg_qual = [x for x in parsed if x["fga_pg"] >= 4.0] or parsed
+    ts_qual = [x for x in parsed if x["ppg"] >= 10.0] or parsed
+
+    categories = [
+        LeaderCategoryOut(
+            key="ppg",
+            label="Points Per Game",
+            short_label="PPG",
+            leaders=_top(parsed, "ppg", lambda v: f"{v:.1f}", lambda x: f"{x['fg_pct'] * 100:.1f}% FG"),
+        ),
+        LeaderCategoryOut(
+            key="rpg",
+            label="Rebounds Per Game",
+            short_label="RPG",
+            leaders=_top(parsed, "rpg", lambda v: f"{v:.1f}", lambda x: f"{x['ppg']:.1f} PPG"),
+        ),
+        LeaderCategoryOut(
+            key="apg",
+            label="Assists Per Game",
+            short_label="APG",
+            leaders=_top(parsed, "apg", lambda v: f"{v:.1f}", lambda x: f"{x['ppg']:.1f} PPG"),
+        ),
+        LeaderCategoryOut(
+            key="spg",
+            label="Steals Per Game",
+            short_label="SPG",
+            leaders=_top(parsed, "spg", lambda v: f"{v:.1f}", lambda x: f"{x['gp']} GP"),
+        ),
+        LeaderCategoryOut(
+            key="bpg",
+            label="Blocks Per Game",
+            short_label="BPG",
+            leaders=_top(parsed, "bpg", lambda v: f"{v:.1f}", lambda x: f"{x['rpg']:.1f} RPG"),
+        ),
+        LeaderCategoryOut(
+            key="fg3m_pg",
+            label="3-Pointers Made / G",
+            short_label="3PM",
+            leaders=_top(parsed, "fg3m_pg", lambda v: f"{v:.1f}", lambda x: f"{x['fg3_pct'] * 100:.1f}% 3P"),
+        ),
+        LeaderCategoryOut(
+            key="fg_pct",
+            label="Field Goal %",
+            short_label="FG%",
+            leaders=_top(fg_qual, "fg_pct", lambda v: f"{v * 100:.1f}%", lambda x: f"{x['ppg']:.1f} PPG"),
+        ),
+        LeaderCategoryOut(
+            key="ts_pct",
+            label="True Shooting %",
+            short_label="TS%",
+            leaders=_top(ts_qual, "ts_pct", lambda v: f"{v * 100:.1f}%", lambda x: f"{x['ppg']:.1f} PPG"),
+        ),
+    ]
+    return LeadersResponse(season=season, min_gp=min_gp, categories=categories)
 
 
 def _compute_standings(conn: duckdb.DuckDBPyConnection, season: str) -> StandingsResponse:
@@ -792,49 +984,27 @@ def create_app(db_path: Path | None = None) -> FastAPI:
         }
 
     @app.get("/api/meta", response_model=MetaResponse)
-    def get_meta() -> MetaResponse:
+    def get_meta(response: Response) -> MetaResponse:
+        response.headers["Cache-Control"] = _DAILY_CACHE_CONTROL
         conn = _conn()
         try:
-            seasons = [
-                str(r[0])
-                for r in conn.execute(
-                    "SELECT DISTINCT season FROM fact_team_season_stats ORDER BY season DESC"
-                ).fetchall()
-            ]
-            run_row = conn.execute(
-                """
-                SELECT source, CAST(finished_at AS VARCHAR)
-                FROM meta_pipeline_runs
-                ORDER BY started_at DESC
-                LIMIT 1
-                """
-            ).fetchone()
-            team_rows = conn.execute(
-                """
-                SELECT team_id, abbr, name, city, nickname, conference, division, primary_color, secondary_color
-                FROM dim_teams
-                ORDER BY abbr
-                """
-            ).fetchall()
-            return MetaResponse(
-                seasons=seasons or settings.default_seasons,
-                current_season=seasons[0] if seasons else settings.current_season,
-                data_source=str(run_row[0]) if run_row else "unknown",
-                last_updated=str(run_row[1]) if run_row and run_row[1] else None,
-                teams=[
-                    TeamMetaOut(
-                        team_id=int(r[0]),
-                        abbr=str(r[1]),
-                        name=str(r[2]),
-                        city=str(r[3]),
-                        nickname=str(r[4]),
-                        conference=str(r[5]),
-                        division=str(r[6]),
-                        primary_color=str(r[7]),
-                        secondary_color=str(r[8]),
-                    )
-                    for r in team_rows
-                ],
+            return _compute_meta(conn)
+        finally:
+            conn.close()
+
+    @app.get("/api/home", response_model=HomeResponse)
+    def get_home(
+        response: Response,
+        season: str = Query(default=settings.current_season),
+    ) -> HomeResponse:
+        """Combined single-round-trip bootstrap for the Home page (meta + standings + leaders)."""
+        response.headers["Cache-Control"] = _DAILY_CACHE_CONTROL
+        conn = _conn()
+        try:
+            return HomeResponse(
+                meta=_compute_meta(conn),
+                standings=_compute_standings(conn, season),
+                leaders=_compute_leaders(conn, season),
             )
         finally:
             conn.close()
@@ -977,8 +1147,10 @@ def create_app(db_path: Path | None = None) -> FastAPI:
 
     @app.get("/api/standings", response_model=StandingsResponse)
     def get_standings(
+        response: Response,
         season: str = Query(default=settings.current_season),
     ) -> StandingsResponse:
+        response.headers["Cache-Control"] = _DAILY_CACHE_CONTROL
         conn = _conn()
         try:
             return _compute_standings(conn, season)
@@ -987,201 +1159,19 @@ def create_app(db_path: Path | None = None) -> FastAPI:
 
     @app.get("/api/leaders", response_model=LeadersResponse)
     def get_leaders(
+        response: Response,
         season: str = Query(default=settings.current_season),
     ) -> LeadersResponse:
+        response.headers["Cache-Control"] = _DAILY_CACHE_CONTROL
         conn = _conn()
         try:
-            max_gp_row = conn.execute(
-                "SELECT COALESCE(MAX(gp), 20) FROM fact_team_season_stats WHERE season = ?",
-                [season],
-            ).fetchone()
-            max_team_gp = int(max_gp_row[0]) if max_gp_row else 20
-            min_gp = max(3, int(round(max_team_gp * 0.55)))
-
-            rows = conn.execute(
-                """
-                SELECT
-                    s.player_id, p.full_name, t.abbr, t.primary_color,
-                    COALESCE(s.position, p.position, 'G-F'),
-                    s.gp, s.minutes, s.pts, s.reb, s.ast, s.stl, s.blk,
-                    s.fgm, s.fga, s.fg3m, s.fg3a, s.ftm, s.fta,
-                    COALESCE(s.ts_pct, 0.0)
-                FROM fact_player_season_stats s
-                JOIN dim_players p ON p.player_id = s.player_id
-                JOIN dim_teams t ON t.team_id = s.team_id
-                WHERE s.season = ? AND s.gp >= ?
-                """,
-                [season, min_gp],
-            ).fetchall()
-
-            # Fallback if min_gp is too strict for small sample
-            if len(rows) < 5:
-                min_gp = 1
-                rows = conn.execute(
-                    """
-                    SELECT
-                        s.player_id, p.full_name, t.abbr, t.primary_color,
-                        COALESCE(s.position, p.position, 'G-F'),
-                        s.gp, s.minutes, s.pts, s.reb, s.ast, s.stl, s.blk,
-                        s.fgm, s.fga, s.fg3m, s.fg3a, s.ftm, s.fta,
-                        COALESCE(s.ts_pct, 0.0)
-                    FROM fact_player_season_stats s
-                    JOIN dim_players p ON p.player_id = s.player_id
-                    JOIN dim_teams t ON t.team_id = s.team_id
-                    WHERE s.season = ? AND s.gp >= 1
-                    """,
-                    [season],
-                ).fetchall()
-
-            parsed = []
-            for r in rows:
-                gp = max(1, int(r[5]))
-                fgm, fga = float(r[12]), float(r[13])
-                fg3m, fg3a = float(r[14]), float(r[15])
-                pts = float(r[7])
-                parsed.append(
-                    {
-                        "player_id": int(r[0]),
-                        "full_name": str(r[1]),
-                        "team_abbr": str(r[2]),
-                        "team_color": str(r[3]),
-                        "position": str(r[4]),
-                        "gp": gp,
-                        "ppg": pts / gp,
-                        "rpg": float(r[8]) / gp,
-                        "apg": float(r[9]) / gp,
-                        "spg": float(r[10]) / gp,
-                        "bpg": float(r[11]) / gp,
-                        "fg3m_pg": fg3m / gp,
-                        "fga_pg": fga / gp,
-                        "fg_pct": fgm / fga if fga > 0 else 0.0,
-                        "fg3_pct": fg3m / fg3a if fg3a > 0 else 0.0,
-                        "ts_pct": float(r[18]),
-                    }
-                )
-
-            def _top(
-                items: list[dict],
-                key: str,
-                fmt_fn,
-                sec_fn,
-            ) -> list[LeaderEntryOut]:
-                ordered = sorted(items, key=lambda x: (-x[key], -x["gp"]))[:5]
-                return [
-                    LeaderEntryOut(
-                        rank=i,
-                        player_id=x["player_id"],
-                        full_name=x["full_name"],
-                        team_abbr=x["team_abbr"],
-                        team_color=x["team_color"],
-                        position=x["position"],
-                        gp=x["gp"],
-                        value=round(x[key], 4),
-                        display_value=fmt_fn(x[key]),
-                        secondary=sec_fn(x),
-                    )
-                    for i, x in enumerate(ordered, start=1)
-                ]
-
-            fg_qual = [x for x in parsed if x["fga_pg"] >= 4.0] or parsed
-            ts_qual = [x for x in parsed if x["ppg"] >= 10.0] or parsed
-
-            categories = [
-                LeaderCategoryOut(
-                    key="ppg",
-                    label="Points Per Game",
-                    short_label="PPG",
-                    leaders=_top(
-                        parsed,
-                        "ppg",
-                        lambda v: f"{v:.1f}",
-                        lambda x: f"{x['fg_pct'] * 100:.1f}% FG",
-                    ),
-                ),
-                LeaderCategoryOut(
-                    key="rpg",
-                    label="Rebounds Per Game",
-                    short_label="RPG",
-                    leaders=_top(
-                        parsed,
-                        "rpg",
-                        lambda v: f"{v:.1f}",
-                        lambda x: f"{x['ppg']:.1f} PPG",
-                    ),
-                ),
-                LeaderCategoryOut(
-                    key="apg",
-                    label="Assists Per Game",
-                    short_label="APG",
-                    leaders=_top(
-                        parsed,
-                        "apg",
-                        lambda v: f"{v:.1f}",
-                        lambda x: f"{x['ppg']:.1f} PPG",
-                    ),
-                ),
-                LeaderCategoryOut(
-                    key="spg",
-                    label="Steals Per Game",
-                    short_label="SPG",
-                    leaders=_top(
-                        parsed,
-                        "spg",
-                        lambda v: f"{v:.1f}",
-                        lambda x: f"{x['gp']} GP",
-                    ),
-                ),
-                LeaderCategoryOut(
-                    key="bpg",
-                    label="Blocks Per Game",
-                    short_label="BPG",
-                    leaders=_top(
-                        parsed,
-                        "bpg",
-                        lambda v: f"{v:.1f}",
-                        lambda x: f"{x['rpg']:.1f} RPG",
-                    ),
-                ),
-                LeaderCategoryOut(
-                    key="fg3m_pg",
-                    label="3-Pointers Made / G",
-                    short_label="3PM",
-                    leaders=_top(
-                        parsed,
-                        "fg3m_pg",
-                        lambda v: f"{v:.1f}",
-                        lambda x: f"{x['fg3_pct'] * 100:.1f}% 3P",
-                    ),
-                ),
-                LeaderCategoryOut(
-                    key="fg_pct",
-                    label="Field Goal %",
-                    short_label="FG%",
-                    leaders=_top(
-                        fg_qual,
-                        "fg_pct",
-                        lambda v: f"{v * 100:.1f}%",
-                        lambda x: f"{x['ppg']:.1f} PPG",
-                    ),
-                ),
-                LeaderCategoryOut(
-                    key="ts_pct",
-                    label="True Shooting %",
-                    short_label="TS%",
-                    leaders=_top(
-                        ts_qual,
-                        "ts_pct",
-                        lambda v: f"{v * 100:.1f}%",
-                        lambda x: f"{x['ppg']:.1f} PPG",
-                    ),
-                ),
-            ]
-            return LeadersResponse(season=season, min_gp=min_gp, categories=categories)
+            return _compute_leaders(conn, season)
         finally:
             conn.close()
 
     @app.get("/api/players", response_model=PlayerStatsResponse)
     def get_players(
+        response: Response,
         season: str = Query(default=settings.current_season),
         per_mode: Literal["per_game", "totals", "per_36"] = Query(default="per_game"),
         team: str | None = Query(default=None, description="Team abbreviation, e.g. BOS"),
@@ -1204,6 +1194,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
     ) -> PlayerStatsResponse:
         sort_col = _resolve_player_sort(sort_by, per_mode)
         direction = "ASC" if sort_dir == "asc" else "DESC"
+        response.headers["Cache-Control"] = _DAILY_CACHE_CONTROL
 
         where = ["s.season = ?", "s.gp >= ?", "s.minutes >= ?"]
         params: list = [season, min_gp, min_minutes]
@@ -1302,7 +1293,8 @@ def create_app(db_path: Path | None = None) -> FastAPI:
             conn.close()
 
     @app.get("/api/players/{player_id}", response_model=PlayerProfileResponse)
-    def get_player_profile(player_id: int) -> PlayerProfileResponse:
+    def get_player_profile(player_id: int, response: Response) -> PlayerProfileResponse:
+        response.headers["Cache-Control"] = _DAILY_CACHE_CONTROL
         conn = _conn()
         try:
             bio = conn.execute(
@@ -2162,6 +2154,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
 
     @app.get("/api/lineups", response_model=LineupsResponse)
     def get_lineups(
+        response: Response,
         season: str = Query(default=settings.current_season),
         group_size: int = Query(default=5, ge=2, le=5),
         team: str | None = Query(default=None),
@@ -2171,6 +2164,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
         sort_dir: Literal["asc", "desc"] = Query(default="desc"),
         limit: int = Query(default=100, ge=1, le=350),
     ) -> LineupsResponse:
+        response.headers["Cache-Control"] = _DAILY_CACHE_CONTROL
         if group_size not in (2, 3, 5):
             raise HTTPException(status_code=422, detail="group_size must be 2, 3, or 5")
         sort_col = ALLOWED_LINEUP_SORTS.get(sort_by, "l.net_rating")
@@ -2228,6 +2222,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
 
     @app.get("/api/shots", response_model=ShotChartResponse)
     def get_shots(
+        response: Response,
         season: str = Query(default=settings.current_season),
         player_id: int | None = Query(default=None),
         team: str | None = Query(default=None),
@@ -2235,6 +2230,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
         period: int | None = Query(default=None, ge=1, le=6),
         limit: int = Query(default=1500, ge=50, le=5000),
     ) -> ShotChartResponse:
+        response.headers["Cache-Control"] = _DAILY_CACHE_CONTROL
         conn = _conn()
         try:
             return _query_shots(

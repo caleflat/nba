@@ -1,6 +1,7 @@
 import type {
   GameDetailResponse,
   GamesResponse,
+  HomeResponse,
   InjuriesResponse,
   LeadersResponse,
   LineupsResponse,
@@ -109,8 +110,18 @@ async function fetchJson<T>(
 }
 
 export const api = {
-  getMeta: () => fetchJson<MetaResponse>("/api/meta"),
+  getMeta: () => fetchJson<MetaResponse>("/api/meta", undefined, { ttlMs: 10 * 60_000 }),
   peekMeta: () => peekCache<MetaResponse>("/api/meta"),
+
+  getHome: async (params: { season: string }): Promise<HomeResponse> => {
+    const res = await fetchJson<HomeResponse>("/api/home", params, { ttlMs: DEFAULT_TTL_MS });
+    // Hydrate individual endpoint caches so tab switches to /standings, /teams, etc. are instant
+    setCache(buildUrl("/api/meta"), res.meta, 10 * 60_000);
+    setCache(buildUrl("/api/standings", { season: params.season }), res.standings, DEFAULT_TTL_MS);
+    setCache(buildUrl("/api/leaders", { season: params.season }), res.leaders, DEFAULT_TTL_MS);
+    return res;
+  },
+  peekHome: (params: { season: string }) => peekCache<HomeResponse>("/api/home", params),
 
   getScoreboard: (force = false) =>
     fetchJson<ScoreboardResponse>("/api/scoreboard", undefined, {
@@ -254,8 +265,7 @@ export const api = {
   /** Fire-and-forget warm-up for instant tab switches */
   prefetchRouteData: (href: string, season: string, currentSeason = "2026-27") => {
     if (href === "/") {
-      void api.getStandings({ season }).catch(() => {});
-      void api.getLeaders({ season }).catch(() => {});
+      void api.getHome({ season }).catch(() => {});
       void api.getInjuries().catch(() => {});
     } else if (href === "/injuries") {
       void api.getInjuries().catch(() => {});

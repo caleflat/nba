@@ -34,24 +34,27 @@ export default function HomeHubPage() {
     if (cachedLd) setLeaders(cachedLd);
     setLoading(!(cachedSt && cachedLd));
 
-    Promise.all([api.getStandings({ season }), api.getLeaders({ season })])
-      .then(([st, ld]) => {
+    api
+      .getHome({ season })
+      .then((res) => {
         if (!cancelled) {
-          setStandings(st);
-          setLeaders(ld);
+          setStandings(res.standings);
+          setLeaders(res.leaders);
         }
       })
       .catch(() => {})
       .finally(() => {
         if (!cancelled) setLoading(false);
+        // Fetch injuries after Home resolves so cold visits hit 1 warm Lambda instead of spawning parallel ones
+        if (!cancelled) {
+          api
+            .getInjuries()
+            .then((inj) => {
+              if (!cancelled) setInjuries(inj);
+            })
+            .catch(() => {});
+        }
       });
-
-    api
-      .getInjuries()
-      .then((inj) => {
-        if (!cancelled) setInjuries(inj);
-      })
-      .catch(() => {});
 
     return () => {
       cancelled = true;

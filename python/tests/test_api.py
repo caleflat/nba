@@ -488,6 +488,23 @@ def test_api_404s_and_injuries_filters(client: TestClient, monkeypatch) -> None:
     assert r_bos.json()["injuries"][0]["full_name"] == "Jayson Tatum"
 
 
+def test_home_bootstrap_and_cache_control_headers(client: TestClient) -> None:
+    r_home = client.get("/api/home", params={"season": "2025-26"})
+    assert r_home.status_code == 200
+    assert "s-maxage=300" in r_home.headers.get("cache-control", "")
+    body = r_home.json()
+    assert len(body["meta"]["teams"]) == 30
+    assert len(body["standings"]["east"]) == 15
+    assert len(body["standings"]["west"]) == 15
+    assert len(body["leaders"]["categories"]) == 8
+
+    for path in ("/api/meta", "/api/standings", "/api/leaders"):
+        r = client.get(path)
+        assert r.status_code == 200
+        assert "s-maxage=300" in r.headers.get("cache-control", "")
+
+
+
 
 
 

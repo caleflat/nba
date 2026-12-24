@@ -131,4 +131,47 @@ describe("api client caching, deduplication, and cold-start retry", () => {
     await expect(api.getPlayerProfile(999999)).rejects.toThrow("API error 404: Player not found");
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
+
+  it("getHome hydrates meta, standings, and leaders caches from a single fetch", async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        meta: {
+          seasons: ["2026-27"],
+          current_season: "2026-27",
+          data_source: "live_espn",
+          last_updated: null,
+          teams: [],
+        },
+        standings: {
+          season: "2026-27",
+          league_avg_off: 114.0,
+          league_avg_def: 114.0,
+          east: [],
+          west: [],
+        },
+        leaders: {
+          season: "2026-27",
+          min_gp: 10,
+          categories: [],
+        },
+      }),
+    });
+    vi.stubGlobal("fetch", mockFetch);
+
+    await api.getHome({ season: "2026-27" });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(api.peekMeta()?.current_season).toBe("2026-27");
+    expect(api.peekStandings({ season: "2026-27" })?.season).toBe("2026-27");
+    expect(api.peekLeaders({ season: "2026-27" })?.min_gp).toBe(10);
+
+    // Subsequent individual calls hit hydrated cache with zero extra fetches
+    await Promise.all([
+      api.getMeta(),
+      api.getStandings({ season: "2026-27" }),
+      api.getLeaders({ season: "2026-27" }),
+    ]);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
 });

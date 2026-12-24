@@ -143,6 +143,12 @@ class LeadersResponse(BaseModel):
     categories: list[LeaderCategoryOut]
 
 
+class HomeResponse(BaseModel):
+    meta: MetaResponse
+    standings: StandingsResponse
+    leaders: LeadersResponse
+
+
 # ---------------------------------------------------------------------------
 # Official Player Stats & Player Profiles
 # ---------------------------------------------------------------------------

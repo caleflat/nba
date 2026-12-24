@@ -48,8 +48,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    api
-      .getMeta()
+    const isHome = typeof window !== "undefined" && window.location.pathname === "/";
+    const metaPromise = isHome
+      ? api.getHome({ season }).then((h) => h.meta)
+      : api.getMeta();
+    metaPromise
       .then((m) => {
         setMeta(m);
         if (m.current_season) {
@@ -57,10 +60,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       })
       .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Initial HTTP scoreboard load (gets DuckDB NBA game_ids) + fallback polling when WS is offline
+  // Initial HTTP scoreboard load (gets DuckDB NBA game_ids) + fallback polling when WS is offline.
+  // When WebSockets are configured, wait until meta resolves so we don't spawn a parallel cold Lambda.
   useEffect(() => {
+    if (WS_URL && !meta) return;
     let active = true;
     api
       .getScoreboard(false)
@@ -84,7 +90,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       active = false;
       window.clearInterval(fallbackTimer);
     };
-  }, [wsStatus]);
+  }, [wsStatus, meta]);
 
   // Live AWS API Gateway WebSocket stream (5-second diff push during live games)
   useEffect(() => {

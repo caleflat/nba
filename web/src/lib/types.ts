@@ -121,6 +121,12 @@ export interface LeadersResponse {
   categories: LeaderCategory[];
 }
 
+export interface HomeResponse {
+  meta: MetaResponse;
+  standings: StandingsResponse;
+  leaders: LeadersResponse;
+}
+
 export interface PlayerStat {
   rank: number;
   season: string;
