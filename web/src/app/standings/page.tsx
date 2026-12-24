@@ -22,8 +22,10 @@ function ConferenceTable({ title, rows }: { title: string; rows: StandingRow[] }
         <table className="w-full border-collapse text-left text-[12px]">
           <thead>
             <tr className="border-b border-[var(--border-subtle)] text-[10px] font-bold uppercase text-[var(--text-muted)]">
-              <th className="px-2.5 py-1.5 w-7">#</th>
-              <th className="px-2 py-1.5">Team</th>
+              <th className="px-2 py-1.5 w-7">#</th>
+              <th className="px-2 py-1.5 sticky left-0 z-10 bg-[var(--bg-surface)] border-r border-[var(--border-subtle)]/70 sm:border-r-0">
+                Team
+              </th>
               <th className="px-2 py-1.5 text-right">W</th>
               <th className="px-2 py-1.5 text-right">L</th>
               <th className="px-2 py-1.5 text-right">W/L%</th>
@@ -45,7 +47,7 @@ function ConferenceTable({ title, rows }: { title: string; rows: StandingRow[] }
             {rows.map((t) => (
               <tr
                 key={t.team_id}
-                className={`even:bg-[var(--bg-zebra)] hover:bg-[var(--bg-subtle)]/70 ${
+                className={`group even:bg-[var(--bg-zebra)] hover:bg-[var(--bg-subtle)]/70 ${
                   t.seed === 6
                     ? "border-b-2 border-b-[var(--border-strong)]"
                     : t.seed === 10
@@ -53,14 +55,15 @@ function ConferenceTable({ title, rows }: { title: string; rows: StandingRow[] }
                       : ""
                 }`}
               >
-                <td className="px-2.5 py-1.5 text-[11px] text-[var(--text-muted)]">{t.seed}</td>
-                <td className="px-2 py-1.5 whitespace-nowrap">
+                <td className="px-2 py-1.5 text-[11px] text-[var(--text-muted)]">{t.seed}</td>
+                <td className="px-2 py-1.5 whitespace-nowrap sticky left-0 z-10 bg-[var(--bg-surface)] group-even:bg-[var(--bg-zebra)] group-hover:bg-[var(--bg-subtle)] border-r border-[var(--border-subtle)]/70 sm:border-r-0">
                   <Link
                     href={`/teams/${t.abbr}`}
-                    className="flex items-center gap-2 font-semibold text-[var(--accent)] hover:underline"
+                    className="flex items-center gap-1.5 sm:gap-2 font-semibold text-[var(--accent)] hover:underline"
                   >
                     <TeamLogo abbr={t.abbr} name={t.name} color={t.primary_color} size={18} />
-                    <span>{t.name}</span>
+                    <span className="hidden sm:inline">{t.name}</span>
+                    <span className="sm:hidden font-bold">{t.abbr}</span>
                   </Link>
                 </td>
                 <td className="px-2 py-1.5 text-right font-bold">{t.wins}</td>

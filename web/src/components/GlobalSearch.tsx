@@ -8,13 +8,26 @@ import type { SearchResponse } from "@/lib/types";
 import { useAppContext } from "./AppProvider";
 import { TeamLogo } from "./TeamLogo";
 
-export function GlobalSearch() {
+export function GlobalSearch({
+  autoFocus = false,
+  onNavigate,
+  className = "w-44 sm:w-56",
+}: {
+  autoFocus?: boolean;
+  onNavigate?: () => void;
+  className?: string;
+} = {}) {
   const router = useRouter();
   const { season } = useAppContext();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResponse | null>(null);
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (autoFocus) inputRef.current?.focus();
+  }, [autoFocus]);
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -54,17 +67,18 @@ export function GlobalSearch() {
     results && (results.teams.length > 0 || results.players.length > 0);
 
   return (
-    <div ref={containerRef} className="relative w-44 sm:w-56">
+    <div ref={containerRef} className={`relative ${className}`}>
       <div className="relative flex items-center">
         <Search className="w-3.5 h-3.5 absolute left-2 text-[var(--text-muted)] pointer-events-none" />
         <input
+          ref={inputRef}
           type="text"
           value={query}
           onFocus={() => results && setOpen(true)}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search players, teams..."
           aria-label="Search NBA players and teams"
-          className="w-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)] pl-7 pr-6 py-1 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent)]"
+          className="w-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)] pl-7 pr-6 py-1 text-[16px] sm:text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent)]"
         />
         {query && (
           <button
@@ -83,7 +97,7 @@ export function GlobalSearch() {
       </div>
 
       {open && query.trim().length >= 2 && (
-        <div className="absolute right-0 mt-1 w-72 sm:w-80 border border-[var(--border-strong)] bg-[var(--bg-surface)] z-50">
+        <div className="absolute left-0 right-0 sm:left-auto sm:right-0 mt-1 sm:w-80 border border-[var(--border-strong)] bg-[var(--bg-surface)] z-50">
           {!hasResults ? (
             <div className="px-3 py-3 text-xs text-[var(--text-muted)] text-center">
               No results for &ldquo;{query.trim()}&rdquo;
@@ -102,6 +116,7 @@ export function GlobalSearch() {
                       onClick={() => {
                         setOpen(false);
                         setQuery("");
+                        onNavigate?.();
                         router.push(`/teams/${t.abbr}`);
                       }}
                       className="w-full flex items-center justify-between px-2.5 py-1.5 hover:bg-[var(--bg-subtle)] text-left text-xs cursor-pointer"
@@ -130,6 +145,7 @@ export function GlobalSearch() {
                       onClick={() => {
                         setOpen(false);
                         setQuery("");
+                        onNavigate?.();
                         router.push(`/players/${p.player_id}`);
                       }}
                       className="w-full flex items-center justify-between px-2.5 py-1.5 hover:bg-[var(--bg-subtle)] text-left text-xs cursor-pointer"

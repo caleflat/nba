@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#111317"/>
+  <!-- Subtle court geometry -->
+  <rect x="36" y="36" width="440" height="440" fill="none" stroke="#282f3c" stroke-width="8"/>
+  <line x1="36" y1="256" x2="476" y2="256" stroke="#282f3c" stroke-width="6"/>
+  <circle cx="256" cy="256" r="88" fill="none" stroke="#1d4ed8" stroke-width="10"/>
+  <!-- Bold FiveOnFive monogram -->
+  <text
+    x="256"
+    y="286"
+    text-anchor="middle"
+    font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+    font-size="172"
+    font-weight="900"
+    letter-spacing="-6"
+    fill="#f9fafb"
+  >5v5</text>
+  <!-- Bottom accent bar -->
+  <rect x="136" y="374" width="240" height="12" fill="#1d4ed8"/>
+</svg>

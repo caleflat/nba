@@ -28,9 +28,9 @@ function BoxScoreTable({ team, color }: { team: BoxScoreTeam; color: string }) {
       {list.map((p) => (
         <tr
           key={p.player_id}
-          className="even:bg-[var(--bg-zebra)] hover:bg-[var(--bg-subtle)]/70"
+          className="group even:bg-[var(--bg-zebra)] hover:bg-[var(--bg-subtle)]/70"
         >
-          <td className="px-2 py-1 whitespace-nowrap">
+          <td className="px-2 py-1 whitespace-nowrap sticky left-0 z-10 bg-[var(--bg-surface)] group-even:bg-[var(--bg-zebra)] group-hover:bg-[var(--bg-subtle)] border-r border-[var(--border-subtle)]/70 sm:border-r-0 max-w-[136px] sm:max-w-none truncate">
             <Link
               href={`/players/${p.player_id}`}
               className="font-semibold text-[var(--accent)] hover:underline"
@@ -93,7 +93,9 @@ function BoxScoreTable({ team, color }: { team: BoxScoreTeam; color: string }) {
         <table className="w-full border-collapse text-left text-[12px]">
           <thead>
             <tr className="border-b border-[var(--border-subtle)] text-[10px] font-bold uppercase text-[var(--text-muted)] bg-[var(--bg-surface)]">
-              <th className="px-2 py-1.5">Player</th>
+              <th className="px-2 py-1.5 sticky left-0 z-10 bg-[var(--bg-surface)] border-r border-[var(--border-subtle)]/70 sm:border-r-0">
+                Player
+              </th>
               <th className="px-1.5 py-1.5 text-right">MP</th>
               <th className="px-1.5 py-1.5 text-right">PTS</th>
               <th className="px-1.5 py-1.5 text-right">TRB</th>
@@ -113,7 +115,9 @@ function BoxScoreTable({ team, color }: { team: BoxScoreTeam; color: string }) {
             {starters.length > 0 && renderGroup("Starters", starters)}
             {bench.length > 0 && renderGroup("Reserves", bench)}
             <tr className="bg-[var(--bg-subtle)] font-bold border-t border-[var(--border-strong)]">
-              <td className="px-2 py-1.5">Team Totals</td>
+              <td className="px-2 py-1.5 sticky left-0 z-10 bg-[var(--bg-subtle)] border-r border-[var(--border-subtle)]/70 sm:border-r-0">
+                Team Totals
+              </td>
               <td className="px-1.5 py-1.5 text-right num">240</td>
               <td className="px-1.5 py-1.5 text-right num">{team.score}</td>
               <td className="px-1.5 py-1.5 text-right num">{ts.reb}</td>
@@ -363,20 +367,26 @@ export default function GameDetailPage({
       </div>
 
       {/* Compact Classic Scoreboard Header */}
-      <div className="border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 sm:px-4 py-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4">
           {/* Matchup & Scores */}
-          <div className="flex flex-wrap items-center gap-5 sm:gap-8">
-            <Link href={`/teams/${game.away_abbr}`} className="flex items-center gap-2.5 group">
-              <TeamLogo abbr={game.away_abbr} name={game.away_name} color={game.away_color} size={38} />
+          <div className="grid grid-cols-[1fr_auto_1fr] sm:flex sm:flex-wrap items-center gap-2 sm:gap-8">
+            <Link
+              href={`/teams/${game.away_abbr}`}
+              className="flex flex-col sm:flex-row items-center gap-1 sm:gap-2.5 group text-center sm:text-left"
+            >
+              <TeamLogo abbr={game.away_abbr} name={game.away_name} color={game.away_color} size={36} />
               <div>
-                <div className="text-sm font-bold leading-tight group-hover:underline">
-                  {game.away_name}
+                <div className="text-xs sm:text-sm font-bold leading-tight group-hover:underline">
+                  <span className="hidden sm:inline">{game.away_name}</span>
+                  <span className="sm:hidden">{game.away_abbr}</span>
                 </div>
-                <div className="text-[11px] text-[var(--text-muted)] num">{game.away_record}</div>
+                <div className="text-[10px] sm:text-[11px] text-[var(--text-muted)] num">
+                  {game.away_record}
+                </div>
               </div>
               <span
-                className={`num text-3xl font-black ml-2 px-1 transition-colors duration-500 ${
+                className={`num text-2xl sm:text-3xl font-black sm:ml-2 px-1 transition-colors duration-500 ${
                   scoreFlash[id]?.away ? "bg-emerald-500/25 text-emerald-700 dark:text-emerald-300" : ""
                 }`}
               >
@@ -384,9 +394,9 @@ export default function GameDetailPage({
               </span>
             </Link>
 
-            <div className="text-center border-x border-[var(--border-subtle)] px-4">
+            <div className="text-center border-x border-[var(--border-subtle)] px-2.5 sm:px-4">
               <div
-                className={`text-xs font-extrabold uppercase ${
+                className={`text-[11px] sm:text-xs font-extrabold uppercase ${
                   game.status === "live"
                     ? "text-red-600 dark:text-red-400"
                     : "text-[var(--text-primary)]"
@@ -394,13 +404,13 @@ export default function GameDetailPage({
               >
                 {formatStatusText(boxscore?.status_text) || game.status.toUpperCase()}
               </div>
-              <div className="text-[11px] text-[var(--text-muted)] num">
+              <div className="text-[10px] sm:text-[11px] text-[var(--text-muted)] num">
                 {game.game_date === getTodayEtIso()
                   ? `Today · ${formatGameDate(game.game_date)}`
                   : formatGameDate(game.game_date)}
               </div>
               {(game.spread || game.over_under != null) && (
-                <div className="text-[10.5px] text-[var(--text-secondary)] num font-semibold mt-0.5">
+                <div className="text-[10px] sm:text-[10.5px] text-[var(--text-secondary)] num font-semibold mt-0.5">
                   {game.spread ?? ""}
                   {game.spread && game.over_under != null ? " · " : ""}
                   {game.over_under != null ? `O/U ${game.over_under.toFixed(1)}` : ""}
@@ -408,27 +418,34 @@ export default function GameDetailPage({
               )}
             </div>
 
-            <Link href={`/teams/${game.home_abbr}`} className="flex items-center gap-2.5 group">
+            <Link
+              href={`/teams/${game.home_abbr}`}
+              className="flex flex-col-reverse sm:flex-row items-center gap-1 sm:gap-2.5 group text-center sm:text-left"
+            >
               <span
-                className={`num text-3xl font-black mr-2 px-1 transition-colors duration-500 ${
+                className={`num text-2xl sm:text-3xl font-black sm:mr-2 px-1 transition-colors duration-500 ${
                   scoreFlash[id]?.home ? "bg-emerald-500/25 text-emerald-700 dark:text-emerald-300" : ""
                 }`}
               >
                 {game.home_score !== null ? game.home_score : fmtPct(game.home_win_prob, 0)}
               </span>
               <div>
-                <div className="text-sm font-bold leading-tight group-hover:underline">
-                  {game.home_name}
+                <div className="text-xs sm:text-sm font-bold leading-tight group-hover:underline">
+                  <span className="hidden sm:inline">{game.home_name}</span>
+                  <span className="sm:hidden">{game.home_abbr}</span>
                 </div>
-                <div className="text-[11px] text-[var(--text-muted)] num">{game.home_record}</div>
+                <div className="text-[10px] sm:text-[11px] text-[var(--text-muted)] num">
+                  {game.home_record}
+                </div>
               </div>
-              <TeamLogo abbr={game.home_abbr} name={game.home_name} color={game.home_color} size={38} />
+              <TeamLogo abbr={game.home_abbr} name={game.home_name} color={game.home_color} size={36} />
             </Link>
           </div>
 
           {/* Inline Quarter Linescore */}
           {boxscore && boxscore.away.periods.length > 0 && (
-            <table className="border border-[var(--border-subtle)] text-[11px] text-center border-collapse shrink-0">
+            <div className="overflow-x-auto">
+              <table className="w-full sm:w-auto border border-[var(--border-subtle)] text-[11px] text-center border-collapse shrink-0">
               <thead>
                 <tr className="bg-[var(--bg-subtle)] border-b border-[var(--border-subtle)] text-[10px] font-bold uppercase text-[var(--text-muted)]">
                   <th className="px-2.5 py-1 text-left">Team</th>
@@ -461,6 +478,7 @@ export default function GameDetailPage({
                 </tr>
               </tbody>
             </table>
+            </div>
           )}
         </div>
       </div>

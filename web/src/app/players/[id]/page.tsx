@@ -190,7 +190,8 @@ export default function PlayerProfilePage({
         </div>
 
         {latest && (
-          <table className="border border-[var(--border-subtle)] text-center text-xs border-collapse shrink-0">
+          <div className="overflow-x-auto w-full lg:w-auto shrink-0">
+            <table className="w-full lg:w-auto border border-[var(--border-subtle)] text-center text-xs border-collapse">
             <thead>
               <tr className="bg-[var(--bg-subtle)] border-b border-[var(--border-subtle)] text-[10px] font-bold uppercase text-[var(--text-muted)]">
                 <th className="px-3 py-1">PTS</th>
@@ -274,7 +275,8 @@ export default function PlayerProfilePage({
                 </td>
               </tr>
             </tbody>
-          </table>
+            </table>
+          </div>
         )}
       </div>
 

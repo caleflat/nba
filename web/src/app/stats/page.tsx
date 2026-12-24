@@ -208,7 +208,8 @@ function StatsContent() {
   const [ageBucket, setAgeBucket] = useState<AgeBucket>("ALL");
   const [search, setSearch] = useState("");
 
-  // Custom filter builder state
+  // Custom filter builder & mobile filter drawer state
+  const [showMobileFilters, setShowMobileFilters] = useState(false);
   const [showCustomBuilder, setShowCustomBuilder] = useState(false);
   const [customFilters, setCustomFilters] = useState<CustomFilterRule[]>([]);
   const [draftMetric, setDraftMetric] = useState("ppg");
@@ -756,88 +757,125 @@ function StatsContent() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search player..."
-            className="border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-xs w-40 focus:outline-none focus:border-[var(--accent)]"
+            className="border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[16px] sm:text-xs flex-1 min-w-[140px] sm:flex-none sm:w-40 focus:outline-none focus:border-[var(--accent)]"
           />
 
-          <select
-            aria-label="Filter players by team"
-            value={team}
-            onChange={(e) => setTeam(e.target.value)}
-            className="border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-xs"
+          {/* Mobile Filters drawer toggle */}
+          <button
+            type="button"
+            onClick={() => setShowMobileFilters((v) => !v)}
+            className={`md:hidden inline-flex items-center gap-1 border px-2 py-1 text-xs font-semibold cursor-pointer ${
+              showMobileFilters ||
+              team !== "" ||
+              conference !== "" ||
+              position !== "ALL" ||
+              minGp !== 10 ||
+              minMpg !== 0 ||
+              ageBucket !== "ALL"
+                ? "border-[var(--accent)] bg-[var(--bg-subtle)] text-[var(--accent)]"
+                : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]"
+            }`}
           >
-            <option value="">All Teams</option>
-            {(meta?.teams ?? []).map((t) => (
-              <option key={t.abbr} value={t.abbr}>
-                {t.abbr} — {t.nickname}
-              </option>
-            ))}
-          </select>
+            Filters
+            {(() => {
+              const cnt =
+                (team ? 1 : 0) +
+                (conference ? 1 : 0) +
+                (position !== "ALL" ? 1 : 0) +
+                (minGp !== 10 ? 1 : 0) +
+                (minMpg > 0 ? 1 : 0) +
+                (ageBucket !== "ALL" ? 1 : 0);
+              return cnt > 0 ? (
+                <span className="num px-1 bg-[var(--accent)] text-white text-[10px]">{cnt}</span>
+              ) : null;
+            })()}
+          </button>
 
-          <select
-            aria-label="Filter players by conference"
-            value={conference}
-            onChange={(e) => setConference(e.target.value as "" | "East" | "West")}
-            className="border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-xs"
+          <div
+            className={`${
+              showMobileFilters ? "grid grid-cols-2 w-full" : "hidden"
+            } md:contents gap-2`}
           >
-            <option value="">All Conf</option>
-            <option value="East">East</option>
-            <option value="West">West</option>
-          </select>
+            <select
+              aria-label="Filter players by team"
+              value={team}
+              onChange={(e) => setTeam(e.target.value)}
+              className="border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-xs"
+            >
+              <option value="">All Teams</option>
+              {(meta?.teams ?? []).map((t) => (
+                <option key={t.abbr} value={t.abbr}>
+                  {t.abbr} — {t.nickname}
+                </option>
+              ))}
+            </select>
 
-          <select
-            aria-label="Filter players by position"
-            value={position}
-            onChange={(e) => setPosition(e.target.value)}
-            className="border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-xs"
-          >
-            <option value="ALL">All Pos</option>
-            <option value="G">All Guards (G)</option>
-            <option value="PG">PG</option>
-            <option value="SG">SG</option>
-            <option value="F">All Forwards (F)</option>
-            <option value="SF">SF</option>
-            <option value="PF">PF</option>
-            <option value="C">Center (C)</option>
-          </select>
+            <select
+              aria-label="Filter players by conference"
+              value={conference}
+              onChange={(e) => setConference(e.target.value as "" | "East" | "West")}
+              className="border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-xs"
+            >
+              <option value="">All Conf</option>
+              <option value="East">East</option>
+              <option value="West">West</option>
+            </select>
 
-          <select
-            aria-label="Minimum games played"
-            value={minGp}
-            onChange={(e) => setMinGp(Number(e.target.value))}
-            className="num border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-xs"
-          >
-            <option value={1}>Min 1 G</option>
-            <option value={5}>Min 5 G</option>
-            <option value={10}>Min 10 G</option>
-            <option value={20}>Min 20 G</option>
-            <option value={40}>Min 40 G</option>
-          </select>
+            <select
+              aria-label="Filter players by position"
+              value={position}
+              onChange={(e) => setPosition(e.target.value)}
+              className="border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-xs"
+            >
+              <option value="ALL">All Pos</option>
+              <option value="G">All Guards (G)</option>
+              <option value="PG">PG</option>
+              <option value="SG">SG</option>
+              <option value="F">All Forwards (F)</option>
+              <option value="SF">SF</option>
+              <option value="PF">PF</option>
+              <option value="C">Center (C)</option>
+            </select>
 
-          <select
-            aria-label="Minimum minutes per game"
-            value={minMpg}
-            onChange={(e) => setMinMpg(Number(e.target.value))}
-            className="num border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-xs"
-          >
-            <option value={0}>Any MPG</option>
-            <option value={15}>15+ MPG</option>
-            <option value={20}>20+ MPG</option>
-            <option value={25}>25+ MPG</option>
-            <option value={30}>30+ MPG</option>
-          </select>
+            <select
+              aria-label="Minimum games played"
+              value={minGp}
+              onChange={(e) => setMinGp(Number(e.target.value))}
+              className="num border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-xs"
+            >
+              <option value={1}>Min 1 G</option>
+              <option value={5}>Min 5 G</option>
+              <option value={10}>Min 10 G</option>
+              <option value={20}>Min 20 G</option>
+              <option value={40}>Min 40 G</option>
+            </select>
 
-          <select
-            aria-label="Filter players by age"
-            value={ageBucket}
-            onChange={(e) => setAgeBucket(e.target.value as AgeBucket)}
-            className="border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-xs"
-          >
-            <option value="ALL">All Ages</option>
-            <option value="U23">U23 (≤22)</option>
-            <option value="U25">U25 (≤24)</option>
-            <option value="PRIME">Prime (25–30)</option>
-            <option value="VET">Vet (31+)</option>
-          </select>
+            <select
+              aria-label="Minimum minutes per game"
+              value={minMpg}
+              onChange={(e) => setMinMpg(Number(e.target.value))}
+              className="num border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-xs"
+            >
+              <option value={0}>Any MPG</option>
+              <option value={15}>15+ MPG</option>
+              <option value={20}>20+ MPG</option>
+              <option value={25}>25+ MPG</option>
+              <option value={30}>30+ MPG</option>
+            </select>
+
+            <select
+              aria-label="Filter players by age"
+              value={ageBucket}
+              onChange={(e) => setAgeBucket(e.target.value as AgeBucket)}
+              className="border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-xs"
+            >
+              <option value="ALL">All Ages</option>
+              <option value="U23">U23 (≤22)</option>
+              <option value="U25">U25 (≤24)</option>
+              <option value="PRIME">Prime (25–30)</option>
+              <option value="VET">Vet (31+)</option>
+            </select>
+          </div>
 
           <button
             type="button"
@@ -921,7 +959,7 @@ function StatsContent() {
                     value={draftValue}
                     onChange={(e) => setDraftValue(e.target.value)}
                     placeholder={draftMeta?.placeholder ?? "0"}
-                    className="num border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-xs w-20 focus:outline-none focus:border-[var(--accent)]"
+                    className="num border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-1 text-[16px] sm:text-xs w-20 focus:outline-none focus:border-[var(--accent)]"
                   />
                   {draftMeta?.isPct && (
                     <span className="ml-1 text-[11px] text-[var(--text-muted)]">%</span>
@@ -995,7 +1033,9 @@ function StatsContent() {
               <thead>
                 <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[10px] font-bold uppercase text-[var(--text-muted)]">
                   <th className="px-2 py-1.5 w-8">Rk</th>
-                  <th className="px-2 py-1.5">Player</th>
+                  <th className="px-2 py-1.5 sticky left-0 z-10 bg-[var(--bg-subtle)] border-r border-[var(--border-subtle)]/70 sm:border-r-0">
+                    Player
+                  </th>
                   <th className="px-1.5 py-1.5">Pos</th>
                   <th
                     onClick={() => toggleSort({ key: "age", label: "Age", defaultDir: "asc" })}
@@ -1054,10 +1094,10 @@ function StatsContent() {
                   players.map((p) => (
                     <tr
                       key={p.player_id}
-                      className="even:bg-[var(--bg-zebra)] hover:bg-[var(--bg-subtle)]/70"
+                      className="group even:bg-[var(--bg-zebra)] hover:bg-[var(--bg-subtle)]/70"
                     >
                       <td className="px-2 py-1 text-[11px] text-[var(--text-muted)]">{p.rank}</td>
-                      <td className="px-2 py-1 whitespace-nowrap">
+                      <td className="px-2 py-1 whitespace-nowrap sticky left-0 z-10 bg-[var(--bg-surface)] group-even:bg-[var(--bg-zebra)] group-hover:bg-[var(--bg-subtle)] border-r border-[var(--border-subtle)]/70 sm:border-r-0 max-w-[132px] sm:max-w-none truncate">
                         <Link
                           href={`/players/${p.player_id}`}
                           className="font-semibold text-[var(--accent)] hover:underline"
