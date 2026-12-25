@@ -32,8 +32,8 @@ from nba_core.api.live_nba import (
     _safe_int,
 )
 from nba_core.db import get_connection, init_schema
-from nba_core.pipeline.cdn_ingest import _classify_shot_zone
 from nba_core.pipeline.espn_advanced import AdvancedGame, apply_advanced_games, build_advanced_game
+from nba_core.pipeline.nba_feed import classify_shot_zone
 from nba_core.pipeline.player_bios import sync_player_bios_in_db
 
 logger = logging.getLogger(__name__)
@@ -114,7 +114,7 @@ def _extract_espn_shots(
         score_val = _safe_int(pl.get("scoreValue"))
         is_three = score_val == 3 or "three point" in text.lower() or "3-pt" in text.lower()
         shot_val = 3 if is_three else 2
-        zone_basic, zone_area, zone_range, dist = _classify_shot_zone(loc_x, loc_y, is_three)
+        zone_basic, zone_area, zone_range, dist = classify_shot_zone(loc_x, loc_y, is_three)
 
         p_num = int((pl.get("period") or {}).get("number") or 1)
         clk = str((pl.get("clock") or {}).get("displayValue") or "0:00")

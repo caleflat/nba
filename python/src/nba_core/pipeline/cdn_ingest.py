@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import logging
-import math
 import uuid
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -23,7 +22,8 @@ import pandas as pd
 
 from nba_core.config import settings
 from nba_core.db import export_parquet_snapshots, get_connection, init_schema
-from nba_core.pipeline.ingest import NBA_HEADERS, upsert_teams
+from nba_core.pipeline.ingest import upsert_teams
+from nba_core.pipeline.nba_feed import NBA_HEADERS, classify_shot_zone
 from nba_core.pipeline.pbp_stints import (
     in_game_home_win_prob,
     parse_clock_to_seconds_remaining,
@@ -37,26 +37,6 @@ logger = logging.getLogger(__name__)
 CDN_SCHEDULE_URL = "https://cdn.nba.com/static/json/staticData/scheduleLeagueV2.json"
 CDN_BOX_URL = "https://cdn.nba.com/static/json/liveData/boxscore/boxscore_{game_id}.json"
 CDN_PBP_URL = "https://cdn.nba.com/static/json/liveData/playbyplay/playbyplay_{game_id}.json"
-
-
-def _classify_shot_zone(x: float, y: float, is_three: bool) -> tuple[str, str, str, float]:
-    """Classify (xLegacy, yLegacy) in tenths of a foot into official NBA shot zones."""
-    dist = math.hypot(x, y) / 10.0
-    if is_three:
-        if y <= 92.5 and abs(x) >= 215.0:
-            if x < 0:
-                return "Left Corner 3", "Left Side(L)", "24+ ft.", dist
-            return "Right Corner 3", "Right Side(R)", "24+ ft.", dist
-        area = "Left Side Center(LC)" if x < -75 else ("Right Side Center(RC)" if x > 75 else "Center(C)")
-        return "Above the Break 3", area, "24+ ft.", dist
-
-    if dist <= 4.2:
-        return "Restricted Area", "Center(C)", "Less Than 8 ft.", dist
-    if abs(x) <= 80.0 and y <= 145.0:
-        return "In The Paint (Non-RA)", "Center(C)", "8-16 ft.", dist
-    area = "Left Side(L)" if x < -70 else ("Right Side(R)" if x > 70 else "Center(C)")
-    rng = "8-16 ft." if dist < 16.0 else "16-24 ft."
-    return "Mid-Range", area, rng, dist
 
 
 def _team_possessions(stats: dict) -> float:
@@ -310,7 +290,7 @@ def _extract_pbp_shots_and_stints(
             if x_leg is not None and y_leg is not None and tid in TEAM_BY_ID:
                 xf = float(x_leg)
                 yf = float(y_leg)
-                zone_b, zone_a, zone_r, dist = _classify_shot_zone(xf, yf, is_three)
+                zone_b, zone_a, zone_r, dist = classify_shot_zone(xf, yf, is_three)
                 rem_sec = parse_clock_to_seconds_remaining(clock)
                 shots.append(
                     (

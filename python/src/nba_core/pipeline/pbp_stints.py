@@ -5,8 +5,6 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from scipy.stats import norm
-
 REGULATION_SECONDS = 2880.0  # 4 x 12 minutes
 OT_SECONDS = 300.0  # 5 minutes per OT
 FULL_GAME_STD = 11.8  # Typical NBA game margin standard deviation
@@ -58,7 +56,8 @@ def in_game_home_win_prob(
 
     expected_final_margin = score_diff + pregame_home_margin * rem_frac
     remaining_std = max(0.75, FULL_GAME_STD * math.sqrt(rem_frac))
-    prob = float(norm.cdf(expected_final_margin / remaining_std))
+    # Normal CDF; the API loads this module, so avoid importing SciPy for it
+    prob = 0.5 * math.erfc(-expected_final_margin / (remaining_std * math.sqrt(2.0)))
     return max(0.001, min(0.999, prob))
 
 

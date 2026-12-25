@@ -17,8 +17,7 @@ from typing import Any
 
 import httpx
 
-from nba_core.pipeline.cdn_ingest import _classify_shot_zone
-from nba_core.pipeline.ingest import NBA_HEADERS
+from nba_core.pipeline.nba_feed import NBA_HEADERS, classify_shot_zone
 from nba_core.pipeline.pbp_stints import (
     in_game_home_win_prob,
     parse_clock_to_seconds_remaining,
@@ -750,7 +749,7 @@ def _fetch_espn_boxscore(
                         t_abbr = espn_tid_to_abbr.get(t_id_str, "")
                         if raw_p_name and nba_pid and t_abbr:
                             is_three = score_val == 3 or "three point" in text_lower or "3-pt" in text_lower
-                            zone_basic, zone_area, _zone_range, dist = _classify_shot_zone(
+                            zone_basic, zone_area, _zone_range, dist = classify_shot_zone(
                                 loc_x, loc_y, is_three
                             )
                             live_shots.append(

@@ -21,20 +21,11 @@ from nba_api.stats.endpoints import (
 
 from nba_core.config import settings
 from nba_core.db import export_parquet_snapshots, get_connection, init_schema
+from nba_core.pipeline.nba_feed import NBA_HEADERS
 from nba_core.pipeline.pbp_stints import in_game_home_win_prob, period_and_clock_to_elapsed
 from nba_core.pipeline.teams_meta import NBA_TEAMS, TEAM_BY_ID
 
 logger = logging.getLogger(__name__)
-
-NBA_HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-    "Referer": "https://www.nba.com/",
-    "Origin": "https://www.nba.com",
-    "Accept": "application/json, text/plain, */*",
-    "Accept-Language": "en-US,en;q=0.9",
-    "x-nba-stats-origin": "stats",
-    "x-nba-stats-token": "true",
-}
 
 
 def _sleep() -> None:
