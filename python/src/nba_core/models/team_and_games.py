@@ -13,6 +13,56 @@ B2B_PENALTY = 1.35  # points penalty for playing on second night of a back-to-ba
 GAME_MARGIN_STD = 11.8  # empirical NBA game margin standard deviation
 
 
+def update_rest_days(conn: duckdb.DuckDBPyConnection, season: str) -> None:
+    """Set each team's rest days and back-to-back flags from the season's schedule.
+
+    Ingestion stores scheduled games with placeholder values. Days are full days off,
+    capped at 5, and a team's first game counts as 2. Unplayed games dated before the
+    latest final (postponements) don't count as a team's previous game.
+    """
+    conn.execute(
+        """
+        WITH played AS (
+            SELECT game_id, game_date, home_team_id, away_team_id
+            FROM fact_games
+            WHERE season = $season
+              AND (
+                  status = 'final'
+                  OR game_date >= COALESCE(
+                      (SELECT MAX(game_date) FROM fact_games WHERE season = $season AND status = 'final'),
+                      game_date
+                  )
+              )
+        ),
+        team_games AS (
+            SELECT game_id, game_date, home_team_id AS team_id FROM played
+            UNION ALL
+            SELECT game_id, game_date, away_team_id FROM played
+        ),
+        gaps AS (
+            SELECT game_id, team_id,
+                   game_date - LAG(game_date) OVER (
+                       PARTITION BY team_id ORDER BY game_date, game_id
+                   ) - 1 AS days_off
+            FROM team_games
+        ),
+        rest AS (
+            -- LEAST and GREATEST skip NULLs, so handle the first game separately
+            SELECT game_id, team_id,
+                   CASE WHEN days_off IS NULL THEN 2 ELSE LEAST(5, GREATEST(0, days_off)) END AS days
+            FROM gaps
+        )
+        UPDATE fact_games AS g
+        SET home_rest_days = h.days, home_b2b = h.days = 0,
+            away_rest_days = a.days, away_b2b = a.days = 0
+        FROM rest h, rest a
+        WHERE h.game_id = g.game_id AND h.team_id = g.home_team_id
+          AND a.game_id = g.game_id AND a.team_id = g.away_team_id
+        """,
+        {"season": season},
+    )
+
+
 def compute_team_ratings_and_predictions(
     conn: duckdb.DuckDBPyConnection,
     season: str,
@@ -36,6 +86,7 @@ def compute_team_ratings_and_predictions(
     tid_to_idx = {tid: i for i, tid in enumerate(team_ids)}
     n_teams = len(team_ids)
 
+    update_rest_days(conn, season)
     games = conn.execute(
         """
         SELECT

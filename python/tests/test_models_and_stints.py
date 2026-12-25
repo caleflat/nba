@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from nba_core.db import get_connection
+from nba_core.db import get_connection, init_schema
 from nba_core.models.runner import run_all_models
+from nba_core.models.team_and_games import B2B_PENALTY, compute_team_ratings_and_predictions
 from nba_core.pipeline.pbp_stints import (
     build_stints_from_lineup_events,
     in_game_home_win_prob,
@@ -139,3 +140,49 @@ def test_espn_shot_coordinate_extraction() -> None:
     assert shot[18] is True
     assert shot[19] == 3
 
+
+def test_back_to_backs_come_from_the_schedule(tmp_path: Path) -> None:
+    db_file = tmp_path / "t.duckdb"
+    init_schema(db_file)
+    a, b, c, d = 1, 2, 3, 4
+    # Scheduled games arrive with one day's rest and no back-to-backs
+    games = [
+        ("g1", "2026-12-01", a, b, 100, 100, "final"),
+        ("g2", "2026-12-03", c, d, None, None, "scheduled"),  # postponed
+        ("g3", "2026-12-04", a, c, 100, 100, "final"),
+        ("g4", "2026-12-05", b, a, None, None, "scheduled"),
+        ("g5", "2026-12-06", b, d, None, None, "scheduled"),
+        ("g6", "2026-12-20", c, d, None, None, "scheduled"),
+    ]
+    with get_connection(db_file) as conn:
+        conn.executemany(
+            "INSERT INTO fact_games VALUES (?, '2026-27', ?, ?, ?, ?, ?, ?, 1, 1, FALSE, FALSE)", games
+        )
+        conn.execute("INSERT INTO fact_games VALUES ('old', '2025-26', '2026-11-30', 1, 2, 9, 8, 'final', 4, 4, FALSE, FALSE)")
+        conn.executemany(
+            """
+            INSERT INTO fact_team_season_stats
+                (season, team_id, gp, wins, losses, win_pct, off_rating, def_rating, net_rating, pace)
+            VALUES ('2026-27', ?, 1, 0, 1, 0, 110, 110, 0, 100)
+            """,
+            [[t] for t in (a, b, c, d)],
+        )
+        compute_team_ratings_and_predictions(conn, "2026-27")
+        rest = {
+            r[0]: r[1:]
+            for r in conn.execute(
+                "SELECT game_id, home_rest_days, away_rest_days, home_b2b, away_b2b FROM fact_games"
+            ).fetchall()
+        }
+        margins = dict(
+            conn.execute("SELECT game_id, pred_home_margin FROM mart_game_predictions").fetchall()
+        )
+
+    assert rest["g1"] == (2, 2, False, False)  # season openers
+    assert rest["g3"] == (2, 2, False, False)  # C's postponed game the day before doesn't count
+    assert rest["g4"] == (3, 0, False, True)
+    assert rest["g5"] == (0, 2, True, False)
+    assert rest["g6"] == (5, 5, False, False)  # capped
+    assert rest["old"] == (4, 4, False, False)  # other seasons untouched
+    # Even teams: B gains when A is on a back-to-back and loses on its own
+    assert round(margins["g4"] - margins["g5"], 1) == round(2 * B2B_PENALTY, 1)
