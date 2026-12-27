@@ -778,6 +778,7 @@ def seed_database(db_path: Path | None = None, seed: int = 42) -> dict[str, int]
             "fact_games",
             "fact_player_season_stats",
             "fact_team_season_stats",
+            "mart_game_predictions",
             "dim_players",
         ):
             conn.execute(f"DELETE FROM {tbl}")

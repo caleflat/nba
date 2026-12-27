@@ -186,3 +186,50 @@ def test_back_to_backs_come_from_the_schedule(tmp_path: Path) -> None:
     assert rest["old"] == (4, 4, False, False)  # other seasons untouched
     # Even teams: B gains when A is on a back-to-back and loses on its own
     assert round(margins["g4"] - margins["g5"], 1) == round(2 * B2B_PENALTY, 1)
+
+
+def test_predictions_freeze_once_a_game_is_final(tmp_path: Path) -> None:
+    db_file = tmp_path / "t.duckdb"
+    init_schema(db_file)
+    a, b = 1, 2
+
+    def predictions(conn) -> dict[str, tuple]:
+        rows = conn.execute("SELECT * FROM mart_game_predictions ORDER BY game_id").fetchall()
+        return {r[0]: r[1:] for r in rows}
+
+    with get_connection(db_file) as conn:
+        conn.executemany(
+            "INSERT INTO fact_games VALUES (?, '2026-27', ?, ?, ?, NULL, NULL, 'scheduled', 1, 1, FALSE, FALSE)",
+            [("g1", "2026-12-01", a, b), ("g2", "2026-12-04", b, a)],
+        )
+        conn.executemany(
+            """
+            INSERT INTO fact_team_season_stats
+                (season, team_id, gp, wins, losses, win_pct, off_rating, def_rating, net_rating, pace)
+            VALUES ('2026-27', ?, 1, 0, 1, 0, 110, 110, 0, 100)
+            """,
+            [[a], [b]],
+        )
+        compute_team_ratings_and_predictions(conn, "2026-27")
+        pregame = predictions(conn)
+
+        # A wins big, so its rating climbs before the next run
+        conn.execute("UPDATE fact_games SET status = 'final', home_score = 140, away_score = 90 WHERE game_id = 'g1'")
+        conn.execute("UPDATE fact_team_season_stats SET off_rating = 130, net_rating = 20 WHERE team_id = ?", [a])
+        # Never predicted before it was played: filled in once
+        conn.execute(
+            "INSERT INTO fact_games VALUES ('g0', '2026-27', '2026-11-28', 1, 2, 99, 98, 'final', 1, 1, FALSE, FALSE)"
+        )
+        compute_team_ratings_and_predictions(conn, "2026-27")
+        after = predictions(conn)
+
+        # Season over: every game is frozen
+        conn.execute("UPDATE fact_games SET status = 'final', home_score = 100, away_score = 99 WHERE game_id = 'g2'")
+        conn.execute("UPDATE fact_team_season_stats SET off_rating = 90, net_rating = -20 WHERE team_id = ?", [a])
+        compute_team_ratings_and_predictions(conn, "2026-27")
+        season_over = predictions(conn)
+
+    assert after["g1"] == pregame["g1"]
+    assert after["g2"] != pregame["g2"]
+    assert after.keys() == {"g0", "g1", "g2"}
+    assert season_over == after

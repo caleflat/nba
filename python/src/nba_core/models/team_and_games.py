@@ -68,7 +68,11 @@ def compute_team_ratings_and_predictions(
     season: str,
     model_version: str = "team_v1",
 ) -> dict[str, int]:
-    """Fit ridge-adjusted team strength ratings and generate win probabilities for all season games."""
+    """Fit ridge-adjusted team strength ratings and generate pregame win probabilities.
+
+    A finished game keeps the prediction it already has, so later results can't leak into it.
+    Finished games that were never predicted get one from the current ratings.
+    """
     team_rows = conn.execute(
         """
         SELECT team_id, gp, wins, losses, off_rating, def_rating, net_rating, pace
@@ -238,10 +242,28 @@ def compute_team_ratings_and_predictions(
     )
 
     # Generate game-level win probability and spread predictions
+    conn.execute(
+        """
+        DELETE FROM mart_game_predictions
+        WHERE season = ? AND model_version = ?
+          AND game_id NOT IN (SELECT game_id FROM fact_games WHERE status = 'final')
+        """,
+        [season, model_version],
+    )
+    frozen = {
+        str(r[0])
+        for r in conn.execute(
+            "SELECT game_id FROM mart_game_predictions WHERE season = ? AND model_version = ?",
+            [season, model_version],
+        ).fetchall()
+    }
+
     lg_avg_off = float(np.mean([t["adj_off_rtg"] for t in enriched]))
     pred_rows = []
     for g in games:
         gid, g_date, h_tid, a_tid, _hs, _as, _status, h_b2b, a_b2b = g
+        if str(gid) in frozen:
+            continue
         h_tid = int(h_tid)
         a_tid = int(a_tid)
         if h_tid not in team_info or a_tid not in team_info:
@@ -275,13 +297,11 @@ def compute_team_ratings_and_predictions(
             )
         )
 
-    conn.execute(
-        "DELETE FROM mart_game_predictions WHERE season = ? AND model_version = ?",
-        [season, model_version],
-    )
-    conn.executemany(
-        "INSERT INTO mart_game_predictions VALUES (" + ",".join(["?"] * 12) + ")",
-        pred_rows,
-    )
+    # Empty once a whole season is frozen, and DuckDB rejects an empty executemany
+    if pred_rows:
+        conn.executemany(
+            "INSERT INTO mart_game_predictions VALUES (" + ",".join(["?"] * 12) + ")",
+            pred_rows,
+        )
 
     return {"teams": len(team_mart_rows), "games": len(pred_rows)}

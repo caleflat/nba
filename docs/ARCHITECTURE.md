@@ -9,7 +9,7 @@
 - **Offline Seed (`make seed` / `nba-seed`)**:
   - Generates a deterministic two-season dataset (`2025-26` + `2026-27`) with 30 teams, 300 players, 1,600+ games, lineups, shots, and PBP for instant offline development and automated tests.
 - **Team Ratings & Pregame Predictions (`models/team_and_games.py`)**:
-  - Fits a ridge-regularized least-squares model over completed game margins to compute Strength of Schedule (`sos`) and opponent-adjusted efficiency ratings (`adj_off_rtg`, `adj_def_rtg`, `adj_net_rtg`), and generates pregame win probabilities, spreads, and totals with home-court (`+2.3`) and back-to-back (`-1.35`) rest adjustments.
+  - Fits a ridge-regularized least-squares model over completed game margins to compute Strength of Schedule (`sos`) and opponent-adjusted efficiency ratings (`adj_off_rtg`, `adj_def_rtg`, `adj_net_rtg`), and generates pregame win probabilities, spreads, and totals with home-court (`+2.3`) and back-to-back (`-1.35`) rest adjustments. Once a game is final its prediction is never recalculated.
 
 ---
 
