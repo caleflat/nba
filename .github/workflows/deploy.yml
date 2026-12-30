@@ -132,7 +132,7 @@ jobs:
 
       - name: Package & update WebSocket broadcaster Lambda (fiveonfive-ws)
         run: |
-          python -c "import zipfile; z=zipfile.ZipFile('/tmp/fiveonfive-ws.zip','w',zipfile.ZIP_DEFLATED); z.write('python/src/nba_core/ws/handler.py','handler.py'); z.close()"
+          python -c "import zipfile; z=zipfile.ZipFile('/tmp/fiveonfive-ws.zip','w',zipfile.ZIP_DEFLATED); z.write('python/src/nba_core/ws/handler.py','handler.py'); z.write('python/src/nba_core/ws/alerts.py','alerts.py'); z.close()"
           aws lambda update-function-code \
             --region "${{ env.AWS_REGION }}" \
             --function-name fiveonfive-ws \

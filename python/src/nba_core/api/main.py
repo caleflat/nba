@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import math
 from collections import defaultdict
 from contextlib import asynccontextmanager
@@ -26,6 +27,7 @@ from nba_core.api.live_nba import (
 from nba_core.api.mock_live import get_mock_engine, mock_live_enabled
 from nba_core.api.s3_sync import ensure_s3_db_synced
 from nba_core.api.schemas import (
+    AlertRegistrationIn,
     GameBoxScoreOut,
     GameDetailResponse,
     GamePredictionOut,
@@ -64,6 +66,9 @@ from nba_core.api.schemas import (
 from nba_core.api.visits import record_visit
 from nba_core.config import settings
 from nba_core.db import get_connection
+from nba_core.ws import alerts
+
+logger = logging.getLogger(__name__)
 
 ALLOWED_PLAYER_SORTS = {
     "ppg": "s.pts / GREATEST(s.gp, 1)",
@@ -2369,6 +2374,19 @@ def create_app(db_path: Path | None = None) -> FastAPI:
             user_agent=request.headers.get("user-agent", ""),
             headers=dict(request.headers),
         )
+        return Response(status_code=204)
+
+    @app.post("/api/alerts", status_code=204)
+    def post_alert_registration(payload: AlertRegistrationIn) -> Response:
+        if not alerts.enabled():
+            raise HTTPException(status_code=503, detail="Alerts are not configured")
+        try:
+            alerts.register(
+                token=payload.token, team=payload.team, alerts=list(payload.alerts), sandbox=payload.sandbox
+            )
+        except Exception as exc:
+            logger.warning("Alert registration failed: %s", exc)
+            raise HTTPException(status_code=502, detail="Could not save alerts") from exc
         return Response(status_code=204)
 
     # Local dev-only WebSocket simulator route (never registered when NBA_MOCK_LIVE is unset)

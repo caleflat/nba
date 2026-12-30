@@ -231,6 +231,22 @@ def test_visit_telemetry_helpers_and_endpoint(client: TestClient) -> None:
     assert resp.status_code == 204
 
 
+def test_alert_registration_endpoint(client: TestClient, monkeypatch) -> None:
+    from nba_core.ws import alerts
+
+    body = {"token": "ab" * 32, "team": "ATL", "alerts": ["close", "final"], "sandbox": True}
+    monkeypatch.delenv("NBA_ALERTS_TABLE", raising=False)
+    assert client.post("/api/alerts", json=body).status_code == 503
+
+    saved: list[dict] = []
+    monkeypatch.setenv("NBA_ALERTS_TABLE", "alerts")
+    monkeypatch.setattr(alerts, "register", lambda **kwargs: saved.append(kwargs))
+    assert client.post("/api/alerts", json=body).status_code == 204
+    assert saved == [body]
+    for bad in ({"token": "nope"}, {"team": "Hawks"}, {"alerts": ["everything"]}):
+        assert client.post("/api/alerts", json={**body, **bad}).status_code == 422
+
+
 def test_norm_name_and_deduplicate_espn_players(tmp_path) -> None:
     from nba_core.api.live_nba import _norm_name
     from nba_core.db import get_connection, init_schema

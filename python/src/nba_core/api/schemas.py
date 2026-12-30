@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel
+from typing import Literal
+
+from pydantic import BaseModel, Field
 
 
 class TeamMetaOut(BaseModel):
@@ -570,6 +572,15 @@ class VisitIn(BaseModel):
     session_id: str = ""
     path: str = "/"
     referrer: str | None = None
+
+
+class AlertRegistrationIn(BaseModel):
+    """Which push alerts one Apple Watch wants. An empty `alerts` list turns them off."""
+
+    token: str = Field(pattern=r"^[0-9a-f]{64,200}$")
+    team: str = Field(pattern=r"^[A-Z]{3}$")
+    alerts: list[Literal["tipoff", "close", "final"]] = Field(max_length=3)
+    sandbox: bool = False
 
 
 # Resolve forward refs (PlayerProfileResponse -> LineupOut, GameDetailResponse -> ShotChartResponse)
