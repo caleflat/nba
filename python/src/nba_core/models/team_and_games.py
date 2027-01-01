@@ -10,7 +10,7 @@ from scipy.stats import norm
 
 HOME_COURT_ADVANTAGE = 2.3  # points per game
 B2B_PENALTY = 1.35  # points penalty for playing on second night of a back-to-back
-GAME_MARGIN_STD = 11.8  # empirical NBA game margin standard deviation
+GAME_MARGIN_STD = 11.8  # typical spread (std dev, in points) of game results around the predicted margin
 
 
 def update_rest_days(conn: duckdb.DuckDBPyConnection, season: str) -> None:
@@ -104,7 +104,7 @@ def compute_team_ratings_and_predictions(
         [season],
     ).fetchall()
 
-    # Build ridge least-squares system on completed games to get true SOS-adjusted margin ratings
+    # Only completed games between teams that have season stats can inform the ratings
     final_games = [
         g
         for g in games
@@ -115,7 +115,11 @@ def compute_team_ratings_and_predictions(
         and int(g[3]) in tid_to_idx
     ]
 
-    # Regularized SRS / Ridge power rating: margin ~ rating[home] - rating[away] + HCA
+    # Find one rating per team so that, for every game played:
+    #     home margin ~ rating[home] - rating[away] + home-court advantage
+    # Solving all games together accounts for schedule: beating a strong team by 5 is worth more than
+    # beating a weak team by 5. ridge_lambda pulls ratings toward 0 so a few blowouts early in the
+    # season can't produce extreme values; a higher value pulls harder.
     ridge_lambda = 4.0
     if len(final_games) >= 10:
         x_mat = np.zeros((len(final_games), n_teams), dtype=float)
@@ -125,18 +129,22 @@ def compute_team_ratings_and_predictions(
         for row_i, g in enumerate(final_games):
             hi = tid_to_idx[int(g[2])]
             ai = tid_to_idx[int(g[3])]
+            # One row per game: +1 for the home team, -1 for the away team, 0 for everyone else
             x_mat[row_i, hi] = 1.0
             x_mat[row_i, ai] = -1.0
-            # Remove home-court advantage from observed margin before solving neutral rating
+            # Subtract home-court advantage so ratings describe strength on a neutral court
             y_vec[row_i] = float(g[4] - g[5]) - HOME_COURT_ADVANTAGE
             opp_indices[hi].append(ai)
             opp_indices[ai].append(hi)
 
+        # Closed-form ridge regression: (X'X + lambda*I) * ratings = X'y
         a_mat = x_mat.T @ x_mat + ridge_lambda * np.eye(n_teams)
         b_vec = x_mat.T @ y_vec
         solved = np.linalg.solve(a_mat, b_vec)
+        # Center on 0 so a rating reads as points better or worse than an average team
         solved = solved - float(np.mean(solved))
 
+        # Strength of schedule (SOS): average rating of the opponents each team has faced
         sos_vec = np.array(
             [
                 float(np.mean([solved[oi] for oi in opp_indices[i]])) if opp_indices[i] else 0.0
@@ -145,12 +153,12 @@ def compute_team_ratings_and_predictions(
             dtype=float,
         )
     else:
-        # Fallback if very few completed games exist
+        # Too few games to solve for ratings: use centered net rating and assume equal schedules
         raw_nets = np.array([float(r[6]) for r in team_rows], dtype=float)
         solved = raw_nets - float(np.mean(raw_nets))
         sos_vec = np.zeros(n_teams, dtype=float)
 
-    # Blend pace-normalized net rating with SOS-adjusted game-margin rating for smooth power rating
+    # Combine season efficiency stats with the game-margin ratings into one power rating per team
     team_info: dict[int, dict[str, float]] = {}
     enriched = []
     for i, r in enumerate(team_rows):
@@ -164,21 +172,26 @@ def compute_team_ratings_and_predictions(
         pace = float(r[7])
         sos = float(sos_vec[i])
 
-        # Split SOS adjustment symmetrically across offense and defense
+        # Credit teams with hard schedules, half on each side of the ball. Lower defensive rating is
+        # better, so that half is subtracted; the net effect is adj_net = off_r - def_r + sos.
         adj_off = off_r + 0.5 * sos
         adj_def = def_r - 0.5 * sos
         adj_net = adj_off - adj_def
 
-        # Power rating in points/100 possessions (blends ridge margin & efficiency net rating)
+        # Power rating: 55% schedule-adjusted net rating, 45% game-margin rating. It is treated as points
+        # per 100 possessions, although the margin part is really points per game. The last factor
+        # shrinks ratings toward 0 early on: 65% strength at 0 games, rising to full strength at 20.
         gp_weight = min(1.0, gp / 20.0)
         power_rating = (0.55 * adj_net + 0.45 * float(solved[i])) * (0.65 + 0.35 * gp_weight)
 
-        # Project remaining games in an 82-game season using Pythagorean/logistic expected win%
+        # Projected wins = wins so far + remaining games * chance of beating an average team on a neutral
+        # court. norm.cdf (the normal curve) turns an expected margin into a win probability.
         rem_games = max(0, 82 - gp)
         exp_win_pct = float(norm.cdf(power_rating / GAME_MARGIN_STD))
         proj_wins = wins + rem_games * exp_win_pct
         proj_losses = 82.0 - proj_wins
-        # Playoff probability (~42 wins midpoint, ~4.5 win slope)
+        # Rough playoff odds from projected wins alone: 41.5 wins is 50%, and 4.5 wins above or below that
+        # is about 84% or 16%. Ignores conference standings and the play-in tournament.
         playoff_prob = float(norm.cdf((proj_wins - 41.5) / 4.5))
 
         enriched.append(
@@ -241,7 +254,9 @@ def compute_team_ratings_and_predictions(
         team_mart_rows,
     )
 
-    # Generate game-level win probability and spread predictions
+    # Predict every game on the schedule, except finished games that already have a prediction. Those keep
+    # it, so it never "sees" the result. A finished game predicted here for the first time does: ratings
+    # use all results to date, so don't judge accuracy on those.
     conn.execute(
         """
         DELETE FROM mart_game_predictions
@@ -271,11 +286,18 @@ def compute_team_ratings_and_predictions(
         h = team_info[h_tid]
         a = team_info[a_tid]
 
+        # Predicted home margin: scale the per-100-possession rating gap to this game's expected number of
+        # possessions, then add home court and back-to-back fatigue
         exp_pace = (h["pace"] + a["pace"]) / 2.0
         rest_adj = (-B2B_PENALTY if h_b2b else 0.0) + (B2B_PENALTY if a_b2b else 0.0)
-        pred_margin = (h["power_rating"] - a["power_rating"]) * (exp_pace / 100.0) + HOME_COURT_ADVANTAGE + rest_adj
+        pred_margin = (
+            (h["power_rating"] - a["power_rating"]) * (exp_pace / 100.0) + HOME_COURT_ADVANTAGE + rest_adj
+        )
+        # Cap at 2%-98% so no game is ever shown as a certainty
         h_wp = float(np.clip(norm.cdf(pred_margin / GAME_MARGIN_STD), 0.02, 0.98))
 
+        # Predicted total: adjust each offense by how far the opposing defense is from league average,
+        # then scale to expected possessions
         h_exp_ortg = h["adj_off_rtg"] + (a["adj_def_rtg"] - lg_avg_off)
         a_exp_ortg = a["adj_off_rtg"] + (h["adj_def_rtg"] - lg_avg_off)
         pred_total = (h_exp_ortg + a_exp_ortg) * (exp_pace / 100.0)
