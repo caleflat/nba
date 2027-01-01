@@ -9,7 +9,7 @@ import httpx
 
 from nba_core.config import settings
 from nba_core.models.runner import run_all_models
-from nba_core.pipeline.cdn_ingest import run_cdn_ingestion
+from nba_core.pipeline.cdn_ingest import IncompleteIngestError, run_cdn_ingestion
 from nba_core.pipeline.espn_refresh import run_espn_incremental_refresh
 
 logger = logging.getLogger(__name__)
@@ -55,6 +55,11 @@ def main() -> None:
                 raise
             logger.warning("NBA CDN ingestion unavailable (%s); falling back to ESPN incremental refresh.", exc)
             summary = run_espn_incremental_refresh(seasons=args.seasons)
+        except IncompleteIngestError as exc:
+            if args.source == "cdn":
+                raise
+            logger.warning("%s; refreshing those from ESPN instead.", exc)
+            summary = {**exc.summary, "espn": run_espn_incremental_refresh(seasons=list(exc.missing))}
     print("Ingestion summary:", summary)
 
     if not args.no_model:
