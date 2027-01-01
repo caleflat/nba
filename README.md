@@ -35,7 +35,8 @@ Live NBA CDN + ESPN Public Feeds (Scoreboard, Boxscores, PBP, Shots, Injuries)
    │
    └──► WebSocket Broadcaster Lambda (128MB ARM64 Zip) + EventBridge (1m tick)
            ├── DynamoDB connection store (PAY_PER_REQUEST + TTL)
-           └── 5s SHA-256 diff push over API Gateway WebSocket API
+           ├── 5s SHA-256 diff push over API Gateway WebSocket API
+           └── Apple Watch alerts via Amazon SNS (optional)
                                    │
                                    ▼
                 Next.js 15 (TypeScript) on AWS Amplify Gen 3

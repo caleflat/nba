@@ -37,6 +37,11 @@
   - Triggered every minute by EventBridge (`fiveonfive-ws-tick`):
     - **Idle fast-exit**: If 0 active connections exist in DynamoDB or 0 NBA games are currently live, exits immediately (~270ms).
     - **Active live loop**: Polls every 5 seconds for ~55 seconds, compares SHA-256 payload hashes, and pushes diffs to all connected clients via API Gateway Management API (automatically pruning `410 Gone` stale connections).
+- **Apple Watch alerts (`ws/alerts.py`)**:
+  - The watch app registers its push token, team, and alert choices with `POST /api/alerts`. Nothing else about the user is stored, and a watch that hasn't opened the app for 60 days expires.
+  - The same tick sends tip-off, close-finish (last 5 minutes and each overtime, within 5 points), and final alerts through Amazon SNS mobile push. It also polls live games when watches are registered but no browser is connected.
+  - DynamoDB table `fiveonfive-alerts` holds the watches and a claim for each alert, so each one is sent once.
+  - Off until `NBA_ALERTS_TABLE` is set. `scripts/setup_watch_alerts.py` creates the AWS resources and sets the variables; it only prints its plan unless you pass `--apply`.
 
 ---
 

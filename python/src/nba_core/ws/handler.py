@@ -5,6 +5,7 @@ Handles:
   - EventBridge 1-minute ticks: fast-exits in ~25ms when 0 clients are connected;
     when >=1 client is connected and >=1 NBA game is live, polls ESPN every 5s
     for ~55s and pushes SHA-256 diffed updates concurrently to all subscribers.
+  - Apple Watch alerts (`alerts.py`), checked on the same ticks when any watch is registered.
 
 Zero third-party packages beyond Lambda's built-in `boto3` (zip size < 10 KB).
 """
@@ -19,6 +20,11 @@ import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
+
+try:
+    from nba_core.ws import alerts
+except ModuleNotFoundError:  # In the Lambda zip, alerts.py sits next to this file
+    import alerts
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
@@ -292,16 +298,39 @@ def _broadcast(apigw, table, connections: list[str], message: dict[str, Any]) ->
     return sum(1 for ok in results if ok)
 
 
+def _start_alerts() -> alerts.AlertRun | None:
+    """Alert state for this tick, or None when alerts are off or no watch wants any."""
+    if not alerts.enabled():
+        return None
+    try:
+        run = alerts.AlertRun()
+        return run if run.devices else None
+    except Exception as exc:
+        logger.warning("Watch alerts unavailable: %s", exc)
+        return None
+
+
+def _process_alerts(run: alerts.AlertRun, games: list[dict[str, Any]]) -> int:
+    """Alerts are an extra: a failure here must not stop the scoreboard broadcast."""
+    try:
+        return run.process(games)
+    except Exception as exc:
+        logger.warning("Watch alerts failed: %s", exc)
+        return 0
+
+
 def _handle_tick(context: Any) -> dict[str, Any]:
     global _LAST_HASH, _LAST_PAYLOAD
 
     table = _get_table()
     connections = _list_active_connections(table)
-    if not connections:
+    alert_run = _start_alerts()
+    if not connections and not alert_run:
         return {"status": "idle", "connections": 0, "broadcasts": 0}
 
     apigw = _get_apigw_client()
     broadcasts = 0
+    alerts_sent = 0
     ticks = 0
 
     for tick in range(MAX_TICKS_PER_MINUTE):
@@ -311,7 +340,7 @@ def _handle_tick(context: Any) -> dict[str, Any]:
         # Refresh active connection list every 3rd tick so newly connected clients receive diffs
         if tick > 0 and tick % 3 == 0:
             connections = _list_active_connections(table)
-            if not connections:
+            if not connections and not alert_run:
                 break
 
         sb = fetch_espn_scoreboard()
@@ -329,6 +358,9 @@ def _handle_tick(context: Any) -> dict[str, Any]:
                     {"type": "scoreboard", "payload": sb, "ts": int(time.time())},
                 )
                 broadcasts += sent
+
+            if alert_run:
+                alerts_sent += _process_alerts(alert_run, sb["games"])
 
             # Smart early exit: don't burn Lambda duration looping when no games are live
             if not has_live:
@@ -352,6 +384,7 @@ def _handle_tick(context: Any) -> dict[str, Any]:
         "connections": len(connections),
         "ticks": ticks,
         "broadcasts": broadcasts,
+        "alerts": alerts_sent,
     }
 
 
