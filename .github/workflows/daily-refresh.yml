@@ -46,6 +46,7 @@ jobs:
         run: |
           mkdir -p data
           aws s3 cp s3://fiveonfive-nba-data-998423407778/nba.duckdb data/nba.duckdb
+          cp data/nba.duckdb data/nba.previous.duckdb
 
       - name: Restore NBA CDN raw cache
         uses: actions/cache@v4
@@ -73,24 +74,11 @@ jobs:
 
       - name: Verify DuckDB mart integrity
         run: |
-          python -c "
-          import duckdb
-          c = duckdb.connect('data/nba.duckdb', read_only=True)
-          counts = {t: c.execute(f'SELECT COUNT(*) FROM {t}').fetchone()[0] for t in (
-              'dim_teams', 'dim_players', 'fact_games', 'fact_shots', 'fact_lineup_stints',
-              'mart_team_ratings', 'mart_game_predictions'
-          )}
-          seasons = [r[0] for r in c.execute('SELECT DISTINCT season FROM fact_games ORDER BY season').fetchall()]
-          print('Verified DuckDB row counts:', counts)
-          print('Verified seasons:', seasons)
-          assert counts['dim_teams'] == 30
-          assert len(seasons) >= 5, f'Expected 5 seasons, got {seasons}'
-          assert counts['fact_games'] > 5000
-          assert counts['fact_shots'] > 500000
-          assert counts['mart_team_ratings'] >= 30
-          assert counts['mart_game_predictions'] > 1000
-          assert counts['fact_lineup_stints'] > 10000
-          "
+          PREVIOUS=""
+          if [ -f data/nba.previous.duckdb ]; then
+            PREVIOUS="--previous data/nba.previous.duckdb"
+          fi
+          python -m nba_core.pipeline.verify data/nba.duckdb ${PREVIOUS}
 
       - name: Upload processed Parquet snapshots & DuckDB artifact
         uses: actions/upload-artifact@v4
