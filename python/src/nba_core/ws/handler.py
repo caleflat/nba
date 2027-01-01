@@ -76,9 +76,14 @@ TEAM_COLORS = {
     "WAS": "#002B5C",
 }
 
-# Persist last broadcast hash across warm Lambda invocations
-_LAST_HASH: str | None = None
+# How old a scoreboard may be when answering a `sync`
+SYNC_MAX_AGE_SECONDS = 5.0
+
+# Kept across warm Lambda invocations
+_LAST_HASH: str | None = None  # Last scoreboard broadcast by a tick
+_UP_TO_DATE: set[str] = set()  # Connections that were sent that scoreboard
 _LAST_PAYLOAD: dict[str, Any] | None = None
+_LAST_PAYLOAD_AT = 0.0
 
 
 def _norm_abbr(raw: str) -> str:
@@ -233,6 +238,18 @@ def fetch_espn_scoreboard(timeout: float = 4.0) -> dict[str, Any] | None:
         return None
 
 
+def _latest_scoreboard(max_age: float = 0.0) -> dict[str, Any] | None:
+    """Fetch the scoreboard, or reuse the last one if it is at most `max_age` seconds old."""
+    global _LAST_PAYLOAD, _LAST_PAYLOAD_AT
+    # Wall clock: a frozen Lambda must not make an old scoreboard look recent
+    if _LAST_PAYLOAD and time.time() - _LAST_PAYLOAD_AT < max_age:
+        return _LAST_PAYLOAD
+    sb = fetch_espn_scoreboard()
+    if sb:
+        _LAST_PAYLOAD, _LAST_PAYLOAD_AT = sb, time.time()
+    return sb
+
+
 def payload_digest(payload: dict[str, Any]) -> str:
     canonical = json.dumps(payload.get("games") or [], sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
@@ -320,7 +337,7 @@ def _process_alerts(run: alerts.AlertRun, games: list[dict[str, Any]]) -> int:
 
 
 def _handle_tick(context: Any) -> dict[str, Any]:
-    global _LAST_HASH, _LAST_PAYLOAD
+    global _LAST_HASH, _UP_TO_DATE
 
     table = _get_table()
     connections = _list_active_connections(table)
@@ -343,21 +360,24 @@ def _handle_tick(context: Any) -> dict[str, Any]:
             if not connections and not alert_run:
                 break
 
-        sb = fetch_espn_scoreboard()
+        sb = _latest_scoreboard()
         if sb and sb.get("games"):
             digest = payload_digest(sb)
             has_live = any(g.get("status") == "live" for g in sb["games"])
 
+            # Someone who connected since the last change may have synced just before it
             if digest != _LAST_HASH:
                 _LAST_HASH = digest
-                _LAST_PAYLOAD = sb
-                sent = _broadcast(
-                    apigw,
-                    table,
-                    connections,
-                    {"type": "scoreboard", "payload": sb, "ts": int(time.time())},
-                )
-                broadcasts += sent
+                targets = connections
+            else:
+                targets = [c for c in connections if c not in _UP_TO_DATE]
+            broadcasts += _broadcast(
+                apigw,
+                table,
+                targets,
+                {"type": "scoreboard", "payload": sb, "ts": int(time.time())},
+            )
+            _UP_TO_DATE = set(connections)
 
             if alert_run:
                 alerts_sent += _process_alerts(alert_run, sb["games"])
@@ -390,8 +410,6 @@ def _handle_tick(context: Any) -> dict[str, Any]:
 
 def lambda_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
     """Unified entrypoint for API Gateway WebSocket routes and EventBridge ticks."""
-    global _LAST_HASH, _LAST_PAYLOAD
-
     # 1. EventBridge scheduled tick
     if event.get("source") == "aws.events" or event.get("tick") is True:
         return _handle_tick(context)
@@ -442,10 +460,9 @@ def lambda_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]
                 json.dumps({"type": "pong", "ts": int(time.time())}).encode("utf-8"),
             )
         else:
-            sb = _LAST_PAYLOAD or fetch_espn_scoreboard()
+            # Leaves _LAST_HASH alone: only ticks reach the other connections
+            sb = _latest_scoreboard(max_age=SYNC_MAX_AGE_SECONDS)
             if sb:
-                _LAST_PAYLOAD = sb
-                _LAST_HASH = payload_digest(sb)
                 _post_json(
                     apigw,
                     table,

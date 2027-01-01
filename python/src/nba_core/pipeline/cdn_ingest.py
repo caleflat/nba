@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 import uuid
 from collections import defaultdict
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime
 from itertools import combinations
@@ -38,6 +40,9 @@ CDN_SCHEDULE_URL = "https://cdn.nba.com/static/json/staticData/scheduleLeagueV2.
 CDN_BOX_URL = "https://cdn.nba.com/static/json/liveData/boxscore/boxscore_{game_id}.json"
 CDN_PBP_URL = "https://cdn.nba.com/static/json/liveData/playbyplay/playbyplay_{game_id}.json"
 
+FETCH_ATTEMPTS = 3
+RETRY_DELAY_SECONDS = 0.5
+
 
 def _team_possessions(stats: dict) -> float:
     fga = float(stats.get("fieldGoalsAttempted") or 0.0)
@@ -47,34 +52,79 @@ def _team_possessions(stats: dict) -> float:
     return max(1.0, fga + 0.44 * fta - oreb + tov)
 
 
+class IncompleteIngestError(RuntimeError):
+    """Some finished games couldn't be loaded, so their seasons were left as they were."""
+
+    def __init__(self, missing: dict[str, list[str]], summary: dict[str, dict[str, int]] | None = None) -> None:
+        self.missing = missing
+        self.summary = summary or {}
+        detail = "; ".join(f"{s}: {len(ids)} (e.g. {', '.join(ids[:3])})" for s, ids in missing.items())
+        super().__init__(f"NBA CDN data is missing for finished games, seasons not updated: {detail}")
+
+
+def _is_final_box(payload: dict) -> bool:
+    return (payload.get("game") or {}).get("gameStatus") == 3
+
+
+def _is_finished_pbp(payload: dict) -> bool:
+    actions = (payload.get("game") or {}).get("actions") or []
+    return any(a.get("actionType") == "game" and a.get("subType") == "end" for a in actions[-5:])
+
+
 def _fetch_json_cached(
     client: httpx.Client,
     url: str,
     cache_file: Path,
+    is_complete: Callable[[dict], bool],
 ) -> dict | None:
+    """Fetch a game file, caching it only once `is_complete`. Failures are never cached."""
     if cache_file.exists():
         try:
-            text = cache_file.read_text(encoding="utf-8")
-            if text == "404":
-                return None
-            return json.loads(text)
-        except Exception:
-            pass
+            data = json.loads(cache_file.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and is_complete(data):
+                return data
+        except ValueError:
+            pass  # Cut-off file: fetch it again
 
-    try:
-        resp = client.get(url, headers=NBA_HEADERS, timeout=15.0)
-        if resp.status_code == 200:
+    for attempt in range(FETCH_ATTEMPTS):
+        if attempt:
+            time.sleep(RETRY_DELAY_SECONDS * attempt)
+        try:
+            resp = client.get(url, headers=NBA_HEADERS, timeout=15.0)
+            if resp.status_code == 404:
+                return None
+            resp.raise_for_status()
             data = resp.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            logger.debug("Fetch failed for %s: %s", url, exc)
+            continue
+        if is_complete(data):
             cache_file.parent.mkdir(parents=True, exist_ok=True)
-            cache_file.write_text(json.dumps(data), encoding="utf-8")
-            return data
-        if resp.status_code in (403, 404):
-            cache_file.parent.mkdir(parents=True, exist_ok=True)
-            cache_file.write_text("404", encoding="utf-8")
-            return None
-    except Exception:
-        return None
+            tmp_file = cache_file.with_suffix(".tmp")
+            tmp_file.write_text(json.dumps(data), encoding="utf-8")
+            tmp_file.replace(cache_file)
+        return data
     return None
+
+
+def _finalize_box_from_pbp(box: dict, pbp: dict) -> dict | None:
+    """Repair a finished game whose box score never left "pregame" (e.g. 0022301104).
+
+    Its player lines are complete but the status and score are not. The play-by-play has the
+    final score, which is trusted only if it matches the points in the player lines.
+    """
+    if not _is_finished_pbp(pbp):
+        return None
+    last = pbp["game"]["actions"][-1]
+    teams = {}
+    for side, score_key in (("homeTeam", "scoreHome"), ("awayTeam", "scoreAway")):
+        team = box.get(side) or {}
+        score = int(last.get(score_key) or 0)
+        points = sum(int((p.get("statistics") or {}).get("points") or 0) for p in team.get("players") or [])
+        if score <= 0 or points != score:
+            return None
+        teams[side] = {**team, "score": score}
+    return {**box, **teams, "gameStatus": 3}
 
 
 def _reconstruct_period_starters(
@@ -398,6 +448,7 @@ def _ingest_season_from_cdn(
 
     logger.info("Fetching %d candidate boxscores for %s from cdn.nba.com...", len(game_ids), season)
     boxscores: dict[str, dict] = {}
+    unfinished: dict[str, dict] = {}
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futs = {
             pool.submit(
@@ -405,16 +456,32 @@ def _ingest_season_from_cdn(
                 client,
                 CDN_BOX_URL.format(game_id=gid),
                 cache_dir / f"box_{gid}.json",
+                _is_final_box,
             ): gid
             for gid in game_ids
         }
         for fut in as_completed(futs):
             gid = futs[fut]
             payload = fut.result()
-            if payload and payload.get("game", {}).get("gameStatus") == 3:
+            if payload and _is_final_box(payload):
                 boxscores[gid] = payload["game"]
+            elif payload and payload.get("game"):
+                unfinished[gid] = payload["game"]
+
+    for gid, box in unfinished.items():
+        pbp = _fetch_json_cached(
+            client, CDN_PBP_URL.format(game_id=gid), cache_dir / f"pbp_{gid}.json", _is_finished_pbp
+        )
+        repaired = _finalize_box_from_pbp(box, pbp) if pbp else None
+        if repaired:
+            logger.info("Box score for %s isn't marked final; took its score from the play-by-play.", gid)
+            boxscores[gid] = repaired
 
     logger.info("Loaded %d completed official games for %s.", len(boxscores), season)
+    # The season is rewritten from these games, so a missing one would be deleted
+    missing = sorted(set(game_ids) - set(boxscores))
+    if missing:
+        raise IncompleteIngestError({season: missing})
     if not boxscores:
         return {"games_final": 0, "players": 0, "teams": 0}
 
@@ -609,6 +676,7 @@ def _ingest_season_from_cdn(
     all_pbp_rows: list[tuple] = []
     all_stints: list[tuple] = []
     all_segments: list[dict] = []
+    missing_pbp: list[str] = []
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futs = {
@@ -617,6 +685,7 @@ def _ingest_season_from_cdn(
                 client,
                 CDN_PBP_URL.format(game_id=m["game_id"]),
                 cache_dir / f"pbp_{m['game_id']}.json",
+                _is_finished_pbp,
             ): m
             for m in pbp_targets
         }
@@ -624,6 +693,7 @@ def _ingest_season_from_cdn(
             m = futs[fut]
             payload = fut.result()
             if not payload:
+                missing_pbp.append(m["game_id"])
                 continue
             shots, pbp_r, stints, segs = _extract_pbp_shots_and_stints(
                 season=season,
@@ -643,6 +713,9 @@ def _ingest_season_from_cdn(
             all_pbp_rows.extend(pbp_r)
             all_stints.extend(stints)
             all_segments.extend(segs)
+
+    if missing_pbp:
+        raise IncompleteIngestError({season: sorted(missing_pbp)})
 
     # Compute exact on-court ORtg & DRtg per player from real PBP segments!
     player_on_off: dict[int, dict[str, float]] = defaultdict(lambda: defaultdict(float))
@@ -835,7 +908,7 @@ def _ingest_season_from_cdn(
     # Combine final games + upcoming scheduled games (if any)
     all_games = game_rows + scheduled_games
 
-    # Write season atomically into DuckDB using vectorized DataFrame bulk inserts (1000x faster than executemany)
+    # Write the season using vectorized DataFrame bulk inserts (1000x faster than executemany)
     def _bulk_upsert(table: str, rows: list[tuple], *, delete_season: bool = True) -> None:
         if delete_season:
             conn.execute(f"DELETE FROM {table} WHERE season = ?", [season])
@@ -847,18 +920,25 @@ def _ingest_season_from_cdn(
         conn.execute(f"INSERT OR REPLACE INTO {table} SELECT * FROM _tmp_bulk_df")
         conn.unregister("_tmp_bulk_df")
 
-    _bulk_upsert("dim_players", dim_player_rows, delete_season=False)
-    _bulk_upsert("fact_team_season_stats", team_rows)
-    _bulk_upsert("fact_player_season_stats", player_fact_rows)
-    _bulk_upsert("fact_games", all_games)
-    _bulk_upsert("fact_lineups", lineup_rows)
-    _bulk_upsert("fact_shots", all_shots)
-    _bulk_upsert("fact_lineup_stints", all_stints)
-    _bulk_upsert("fact_stint_counts", stint_count_rows(all_stints, all_segments))
-    if all_pbp_rows:
-        for gid in recent_pbp_ids:
-            conn.execute("DELETE FROM fact_pbp WHERE game_id = ?", [gid])
-        _bulk_upsert("fact_pbp", all_pbp_rows, delete_season=False)
+    # All or nothing, so an interrupted run keeps the old season
+    conn.execute("BEGIN TRANSACTION")
+    try:
+        _bulk_upsert("dim_players", dim_player_rows, delete_season=False)
+        _bulk_upsert("fact_team_season_stats", team_rows)
+        _bulk_upsert("fact_player_season_stats", player_fact_rows)
+        _bulk_upsert("fact_games", all_games)
+        _bulk_upsert("fact_lineups", lineup_rows)
+        _bulk_upsert("fact_shots", all_shots)
+        _bulk_upsert("fact_lineup_stints", all_stints)
+        _bulk_upsert("fact_stint_counts", stint_count_rows(all_stints, all_segments))
+        if all_pbp_rows:
+            for gid in recent_pbp_ids:
+                conn.execute("DELETE FROM fact_pbp WHERE game_id = ?", [gid])
+            _bulk_upsert("fact_pbp", all_pbp_rows, delete_season=False)
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
 
     return {
         "games_final": len(game_rows),
@@ -885,6 +965,7 @@ def run_cdn_ingestion(
     run_id = str(uuid.uuid4())
     started = datetime.now(UTC).replace(tzinfo=None)
     summary: dict[str, dict[str, int]] = {}
+    missing: dict[str, list[str]] = {}
 
     with httpx.Client(http2=False, limits=httpx.Limits(max_connections=30, max_keepalive_connections=20)) as client:
         # Pull current-season schedule JSON from NBA CDN
@@ -968,14 +1049,18 @@ def run_cdn_ingestion(
                     sched_rows = []
                     pbp_cap = None if full_pbp else prior_pbp_games
 
-                summary[season] = _ingest_season_from_cdn(
-                    conn,
-                    client,
-                    season,
-                    gids,
-                    sched_rows,
-                    max_pbp_games=pbp_cap,
-                )
+                try:
+                    summary[season] = _ingest_season_from_cdn(
+                        conn,
+                        client,
+                        season,
+                        gids,
+                        sched_rows,
+                        max_pbp_games=pbp_cap,
+                    )
+                except IncompleteIngestError as exc:
+                    logger.error("%s", exc)
+                    missing.update(exc.missing)
 
             try:
                 bio_counts = sync_player_bios_in_db(conn)
@@ -986,11 +1071,18 @@ def run_cdn_ingestion(
             conn.execute(
                 """
                 UPDATE meta_pipeline_runs
-                SET finished_at = ?, status = 'completed', notes = ?
+                SET finished_at = ?, status = ?, notes = ?
                 WHERE run_id = ?
                 """,
-                [datetime.now(UTC).replace(tzinfo=None), str(summary), run_id],
+                [
+                    datetime.now(UTC).replace(tzinfo=None),
+                    "incomplete" if missing else "completed",
+                    str(summary),
+                    run_id,
+                ],
             )
 
     export_parquet_snapshots(db_path)
+    if missing:
+        raise IncompleteIngestError(missing, summary)
     return summary
